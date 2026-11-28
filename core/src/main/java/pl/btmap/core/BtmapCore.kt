@@ -218,7 +218,14 @@ class BtmapCore(
                         resolveStations(snap)
                         resolveNeighbours(snap)
                         if (coverageEnabled) coverage.record(_state.value)
-                        track.record(_state.value)
+                        // A new serving cell is saved to disk at once, with the route point where it happened.
+                        if (track.record(_state.value)) {
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { track.flush() }
+                                runCatching { log.flush() }
+                                runCatching { events.flush() }
+                            }
+                        }
                         _samples.tryEmit(_state.value)
                     }
                 }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -130,22 +131,30 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
     val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density) }
 
-    // Routes travelled, coloured by the data SIM's signal; 0 = the latest trip.
+    // Routes travelled, coloured by the data SIM's signal. A trip is picked by its start time;
+    // null follows the latest one. Reloaded as soon as a point is added (e.g. on a new cell).
     var showTrack by rememberSaveable { mutableStateOf(false) }
-    var tripIndex by rememberSaveable { mutableStateOf(0) }
+    var tripStart by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showTrips by remember { mutableStateOf(false) }
     var trips by remember { mutableStateOf<List<List<TrackPoint>>>(emptyList()) }
     LaunchedEffect(showTrack) {
         if (!showTrack) { trips = emptyList(); return@LaunchedEffect }
         var fitted = false
-        while (true) {
-            app.core.track.flush()
+        app.core.track.version.collect {
             trips = withContext(Dispatchers.IO) { app.core.track.trips() }
-            val trip = trips.getOrNull(trips.size - 1 - tripIndex)
+            val trip = trips.firstOrNull { it.first().timeMillis == tripStart } ?: trips.lastOrNull()
             if (!fitted && trip != null) { fitTrip(mapView, trip); fitted = true }
-            delay(15_000)
+            delay(1_000)
         }
     }
-    val trip = if (showTrack) trips.getOrNull(trips.size - 1 - tripIndex) else null
+    val trip = if (showTrack) trips.firstOrNull { it.first().timeMillis == tripStart } ?: trips.lastOrNull() else null
+    val tripIndex = trip?.let { t -> trips.size - 1 - trips.indexOf(t) } ?: 0
+    val pickTrip: (Int) -> Unit = { i ->
+        trips.getOrNull(trips.size - 1 - i)?.let { t ->
+            tripStart = if (i == 0) null else t.first().timeMillis
+            fitTrip(mapView, t)
+        }
+    }
     trackOverlay.trip = trip.orEmpty()
     LaunchedEffect(trip) { mapView.invalidate() }
     var coverageOverlay by remember { mutableStateOf<TilesOverlay?>(null) }
@@ -322,10 +331,11 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     trip = trip,
                     index = tripIndex,
                     count = trips.size,
-                    onShow = { tripIndex = 0; showTrack = true },
+                    onShow = { tripStart = null; showTrack = true },
                     onHide = { showTrack = false },
-                    onOlder = { tripIndex = (tripIndex + 1).coerceAtMost(trips.size - 1); trips.getOrNull(trips.size - 1 - tripIndex)?.let { fitTrip(mapView, it) } },
-                    onNewer = { tripIndex = (tripIndex - 1).coerceAtLeast(0); trips.getOrNull(trips.size - 1 - tripIndex)?.let { fitTrip(mapView, it) } },
+                    onOlder = { pickTrip((tripIndex + 1).coerceAtMost(trips.size - 1)) },
+                    onNewer = { pickTrip((tripIndex - 1).coerceAtLeast(0)) },
+                    onMenu = { showTrack = true; showTrips = true },
                 )
             }
 
@@ -363,6 +373,128 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             selected?.let { site -> SiteCard(site, state, stationUrl) { selected = null } }
         }
     }
+
+    if (showTrips) {
+        TripsSheet(
+            trips = trips,
+            selected = trip,
+            onPick = { t -> pickTrip(trips.size - 1 - trips.indexOf(t)); showTrips = false },
+            onDelete = { t ->
+                if (t.first().timeMillis == tripStart) tripStart = null
+                scope.launch(Dispatchers.IO) { app.core.track.deleteTrip(t.first().timeMillis, t.last().timeMillis) }
+            },
+            onDeleteAll = {
+                tripStart = null
+                scope.launch(Dispatchers.IO) { app.core.track.clear() }
+            },
+            onDismiss = { showTrips = false },
+        )
+    }
+}
+
+/** The routes menu: every recorded trip, newest first, to show one on the map or delete it. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TripsSheet(
+    trips: List<List<TrackPoint>>,
+    selected: List<TrackPoint>?,
+    onPick: (List<TrackPoint>) -> Unit,
+    onDelete: (List<TrackPoint>) -> Unit,
+    onDeleteAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = Btmap.colors
+    var confirm by remember { mutableStateOf<List<TrackPoint>?>(null) }
+    var confirmAll by remember { mutableStateOf(false) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.card) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(tr("Trasy", "Routes") + " (${trips.size})", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (trips.isNotEmpty()) {
+                Text(tr("Usuń wszystkie", "Delete all"), Modifier.clip(RoundedCornerShape(8.dp)).clickable { confirmAll = true }.padding(8.dp),
+                    color = colors.bad, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        Text(
+            tr("Zapisywane tylko na telefonie. Kropki na trasie to miejsca zmiany komórki.", "Kept on the phone only. Dots on the route mark where the cell changed."),
+            Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = colors.muted,
+        )
+        Spacer(Modifier.size(8.dp))
+        if (trips.isEmpty()) {
+            Text(tr("Brak zapisanych tras. Trasa zapisuje się sama, gdy jedziesz z włączonym BTMap i GPS.", "No routes yet. A route is recorded by itself while you travel with BTMap and GPS on."),
+                Modifier.padding(20.dp), style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+        }
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(trips.asReversed().size) { i ->
+                val t = trips.asReversed()[i]
+                TripRow(t, t === selected, onClick = { onPick(t) }, onDelete = { confirm = t })
+            }
+        }
+    }
+    confirm?.let { t ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(tr("Usunąć trasę?", "Delete this route?")) },
+            text = { Text(tripTitle(t) + "\n" + tr("Tego nie da się cofnąć.", "This cannot be undone.")) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { onDelete(t); confirm = null }) { Text(tr("Usuń", "Delete"), color = colors.bad) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text(tr("Anuluj", "Cancel")) } },
+        )
+    }
+    if (confirmAll) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmAll = false },
+            title = { Text(tr("Usunąć wszystkie trasy?", "Delete all routes?")) },
+            text = { Text(tr("Usunie ${trips.size} tras z telefonu. Tego nie da się cofnąć.", "Removes ${trips.size} routes from the phone. This cannot be undone.")) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { onDeleteAll(); confirmAll = false }) { Text(tr("Usuń", "Delete"), color = colors.bad) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmAll = false }) { Text(tr("Anuluj", "Cancel")) } },
+        )
+    }
+}
+
+private fun tripTitle(t: List<TrackPoint>): String {
+    val day = java.text.SimpleDateFormat("EEE d.MM", Lang.locale).format(java.util.Date(t.first().timeMillis))
+    val hm = java.text.SimpleDateFormat("HH:mm", Lang.locale)
+    return "$day · ${hm.format(java.util.Date(t.first().timeMillis))}–${hm.format(java.util.Date(t.last().timeMillis))}"
+}
+
+/** One trip in the menu: date and times, length, duration, cell changes, average signal and a signal strip. */
+@Composable
+private fun TripRow(t: List<TrackPoint>, selected: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
+    val colors = Btmap.colors
+    val km = TrackRecorder.lengthMeters(t) / 1000.0
+    val minutes = ((t.last().timeMillis - t.first().timeMillis) / 60_000).toInt()
+    val changes = TrackRecorder.cellChanges(t)
+    val avg = TrackRecorder.averageDbm(t)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .background(if (selected) colors.accent.copy(alpha = 0.10f) else Color.Transparent)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(tripTitle(t), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                listOfNotNull(
+                    "%.1f km".format(Lang.locale, km),
+                    if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min",
+                    tr("zmian komórki: $changes", "cell changes: $changes"),
+                    avg?.let { tr("śr. $it dBm", "avg $it dBm") },
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelMedium, color = colors.muted,
+            )
+            Spacer(Modifier.size(6.dp))
+            // Signal along the trip, in up to 40 equal slices.
+            val slices = 40.coerceAtMost(t.size)
+            Row(Modifier.fillMaxWidth().padding(end = 8.dp).height(5.dp).clip(RoundedCornerShape(3.dp))) {
+                for (k in 0 until slices) {
+                    val p = t[k * t.size / slices]
+                    Box(Modifier.weight(1f).fillMaxSize().background(Color(trackColor(p))))
+                }
+            }
+        }
+        Text("🗑", Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDelete).padding(10.dp), style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 /** "Route" pill: shows the latest trip, or the one picked with ‹ ›, coloured by signal. */
@@ -376,6 +508,7 @@ private fun TrackChip(
     onHide: () -> Unit,
     onOlder: () -> Unit,
     onNewer: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val colors = Btmap.colors
     val shape = RoundedCornerShape(14.dp)
@@ -392,6 +525,7 @@ private fun TrackChip(
         Text("〰", color = colors.accent, fontWeight = FontWeight.Bold)
         if (!shown) {
             Text(tr("Trasa", "Route"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text("☰", Modifier.clickable(onClick = onMenu).padding(start = 4.dp), color = colors.accent, style = MaterialTheme.typography.titleMedium)
             return@Row
         }
         if (trip == null) {
@@ -399,9 +533,9 @@ private fun TrackChip(
         } else {
             val km = TrackRecorder.lengthMeters(trip) / 1000.0
             val time = java.text.SimpleDateFormat("d.MM HH:mm", Lang.locale).format(java.util.Date(trip.first().timeMillis))
-            Column {
+            Column(Modifier.clickable(onClick = onMenu)) {
                 Text(
-                    if (index == 0) tr("Ta trasa", "This route") else tr("Trasa ${index + 1} wstecz", "Route ${index + 1} back"),
+                    if (index == 0) tr("Ostatnia trasa", "Latest route") else tr("Trasa ${index + 1} wstecz", "Route ${index + 1} back"),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
                 )
                 Text("%.1f km · $time".format(Lang.locale, km), style = MaterialTheme.typography.labelSmall, color = colors.muted)
@@ -411,6 +545,7 @@ private fun TrackChip(
             Text("›", Modifier.clickable(enabled = index > 0, onClick = onNewer).padding(horizontal = 6.dp),
                 color = if (index > 0) colors.accent else colors.faint, style = MaterialTheme.typography.titleLarge)
         }
+        Text("☰", Modifier.clickable(onClick = onMenu).padding(horizontal = 4.dp), color = colors.accent, style = MaterialTheme.typography.titleMedium)
         Text("✕", Modifier.clickable(onClick = onHide).padding(start = 4.dp), color = colors.muted, style = MaterialTheme.typography.titleMedium)
     }
 }
@@ -457,7 +592,18 @@ private class TrackOverlay(density: Float) : Overlay() {
             line.color = trackColor(trip[i])
             canvas.drawLine(a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat(), line)
         }
+        // Where the serving cell changed: a white dot with a dark ring.
+        for (i in 1 until trip.size) {
+            val prev = trip[i - 1].cell
+            val cur = trip[i].cell
+            if (prev == null || cur == null || prev == cur) continue
+            projection.toPixels(GeoPoint(trip[i].lat, trip[i].lng), b)
+            canvas.drawCircle(b.x.toFloat(), b.y.toFloat(), ring.strokeWidth * 1.6f, ring)
+            canvas.drawCircle(b.x.toFloat(), b.y.toFloat(), ring.strokeWidth * 1.6f, dot)
+        }
     }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFFFFF.toInt() }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * density; color = 0xCC000000.toInt() }
 }
 
 @Composable

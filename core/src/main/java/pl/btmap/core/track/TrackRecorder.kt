@@ -1,5 +1,8 @@
 package pl.btmap.core.track
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
@@ -16,28 +19,38 @@ data class TrackPoint(
     val dbm: Int?,
     /** Band label, e.g. "1800". */
     val band: String?,
+    /** Serving cell of the data SIM (RAT, cell ID, PCI, channel), to mark where it changed. */
+    val cell: String? = null,
 )
 
 /**
  * The routes the phone travelled, with the signal along the way, kept on the phone only. A point
- * is added after moving [MIN_STEP_M] (or a minute standing), and a pause longer than
+ * is added after moving [MIN_STEP_M] (or a minute standing), and at once whenever the data SIM's
+ * serving cell changes, so every handover is on the route where it happened. A pause longer than
  * [TRIP_GAP_MS] starts a new trip.
  */
 class TrackRecorder(private val file: File) {
     private val lock = Any()
     private val points = ArrayList<TrackPoint>()
     private var dirty = false
+    private val _version = MutableStateFlow(0)
+    /** Bumped whenever points are added or removed, so a map can redraw at once. */
+    val version: StateFlow<Int> = _version.asStateFlow()
 
     init {
         load()
     }
 
-    fun record(state: LiveState) {
-        val fix = state.fix ?: return
-        if ((fix.accuracyMeters ?: Float.MAX_VALUE) > MAX_ACCURACY_M) return
+    /**
+     * Adds the current position and signal if due. Returns true when the point marks a change of
+     * the serving cell, so the caller can save it to disk straight away.
+     */
+    fun record(state: LiveState): Boolean {
+        val fix = state.fix ?: return false
+        if ((fix.accuracyMeters ?: Float.MAX_VALUE) > MAX_ACCURACY_M) return false
         val now = System.currentTimeMillis()
-        if (now - fix.timeMillis > MAX_FIX_AGE_MS) return
-        val sim = state.snapshot.sims.firstOrNull { it.isDataSim } ?: state.snapshot.sims.firstOrNull() ?: return
+        if (now - fix.timeMillis > MAX_FIX_AGE_MS) return false
+        val sim = state.snapshot.sims.firstOrNull { it.isDataSim } ?: state.snapshot.sims.firstOrNull() ?: return false
         val cell = sim.primary
         val dbm = cell?.let {
             when (it.rat) {
@@ -47,30 +60,53 @@ class TrackRecorder(private val file: File) {
                 Rat.GSM -> it.signal.rssi
             }
         }
-        val point = TrackPoint(now, fix.lat, fix.lng, cell?.rat, dbm, cell?.identity?.band?.label)
+        val key = cell?.identity?.let { id -> "${id.rat}:${id.cid ?: ""}:${id.physicalId ?: ""}:${id.channel ?: ""}" }
+        return add(TrackPoint(now, fix.lat, fix.lng, cell?.rat, dbm, cell?.identity?.band?.label, key))
+    }
+
+    /** Adds [point] if due (see the class); true when it marks a change of the serving cell. */
+    fun add(point: TrackPoint): Boolean {
+        val changed: Boolean
         synchronized(lock) {
             val last = points.lastOrNull()
-            if (last != null) {
+            changed = last != null && point.cell != last.cell && point.timeMillis - last.timeMillis <= TRIP_GAP_MS
+            if (last != null && !changed) {
                 val moved = Geo.distanceMeters(last.lat, last.lng, point.lat, point.lng)
-                val elapsed = now - last.timeMillis
-                if (moved < MIN_STEP_M && elapsed < STILL_INTERVAL_MS) return
-                if (moved < 1.0 && elapsed < TRIP_GAP_MS) return
+                val elapsed = point.timeMillis - last.timeMillis
+                if (moved < MIN_STEP_M && elapsed < STILL_INTERVAL_MS) return false
+                if (moved < 1.0 && elapsed < TRIP_GAP_MS) return false
             }
             points += point
             if (points.size > MAX_POINTS) points.subList(0, points.size - MAX_POINTS).clear()
             dirty = true
         }
+        _version.value++
+        return changed
+    }
+
+    /** Removes the trip that starts at [startMillis] and ends at [endMillis]. */
+    fun deleteTrip(startMillis: Long, endMillis: Long) {
+        synchronized(lock) {
+            points.removeAll { it.timeMillis in startMillis..endMillis }
+            dirty = true
+        }
+        flush()
+        _version.value++
     }
 
     /** Trips, oldest first; a trip is a run of points without a long pause. */
     fun trips(): List<List<TrackPoint>> = synchronized(lock) { split(points.toList()) }
 
-    fun clear() = synchronized(lock) {
-        points.clear()
-        dirty = true
+    fun clear() {
+        synchronized(lock) {
+            points.clear()
+            dirty = true
+        }
         flush()
+        _version.value++
     }
 
+    @Synchronized
     fun flush() {
         val snapshot = synchronized(lock) {
             if (!dirty) return
@@ -81,7 +117,7 @@ class TrackRecorder(private val file: File) {
         snapshot.forEach { p ->
             json.put(
                 JSONArray().put(p.timeMillis).put(p.lat).put(p.lng).put(p.rat?.name ?: "")
-                    .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: ""),
+                    .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: ""),
             )
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -100,6 +136,7 @@ class TrackRecorder(private val file: File) {
                     rat = a.getString(3).takeIf { it.isNotEmpty() }?.let { runCatching { Rat.valueOf(it) }.getOrNull() },
                     dbm = a.getInt(4).takeIf { it != Int.MIN_VALUE },
                     band = a.getString(5).takeIf { it.isNotEmpty() },
+                    cell = a.optString(6).takeIf { it.isNotEmpty() },
                 )
             }
         }
@@ -122,6 +159,14 @@ class TrackRecorder(private val file: File) {
             }
             return trips.filter { it.size >= 2 }
         }
+
+        /** Number of serving-cell changes along a trip. */
+        fun cellChanges(trip: List<TrackPoint>): Int =
+            trip.zipWithNext().count { (a, b) -> a.cell != null && b.cell != null && a.cell != b.cell }
+
+        /** Average signal along a trip in dBm, over the points with service. */
+        fun averageDbm(trip: List<TrackPoint>): Int? =
+            trip.mapNotNull { it.dbm }.takeIf { it.isNotEmpty() }?.average()?.toInt()
 
         /** Length of a trip in metres. */
         fun lengthMeters(trip: List<TrackPoint>): Double =

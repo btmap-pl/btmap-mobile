@@ -4,6 +4,21 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Routes menu** on the Map tab: the ☰ button on the *Route* pill lists every recorded trip,
+  newest first, with its date and times, length, duration, number of cell changes, average signal
+  and a strip of the signal along the way. Tap a trip to show it on the map, or delete one trip or
+  all of them.
+- Dots on the route mark where the serving cell changed.
+
+### Changed
+- **A new serving cell is saved at once.** As soon as Android reports a new cell on the data SIM,
+  a route point is added where it happened (no longer held back until 25 m or a minute passed),
+  and the route, cell log and history are written to storage straight away. The map redraws the
+  route as soon as a point is added instead of every 15 s.
+
 ## [0.1.0-beta.16] - 2026-11-27
 
 ### Added
