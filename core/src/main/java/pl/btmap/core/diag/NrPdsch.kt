@@ -11,7 +11,8 @@ import java.nio.ByteOrder
  * header {version u32 (minor u16, major u16), 3 bytes, records u8}, then 44-byte records of
  * {slot u16, frame u16, 4 bytes, packed frame/slot u32, carrier u32, TB u32, MCS/RB u32,
  * flags u32, 16 bytes}, where
- * - TB u32 at +16: TBS in bytes in bits 5–18;
+ * - TB u32 at +16: TBS in bytes in bits 5–25 (a 100 MHz carrier with 4 layers needs ~160 kB per
+ *   slot; reading only 14 bits capped 5G at ~260 Mb/s);
  * - +19: MCS << 2; +20: resource blocks; +21: HARQ process << 3;
  * - +23 bits 5–6: layers − 1;
  * - +24 bit 0: CRC passed, bit 1: new transmission, bit 2: NDI; +25: redundancy version.
@@ -45,7 +46,7 @@ object NrPdsch {
                 harq = ((payload[r + 21].toInt() and 0xFF) ushr 3) and 0xF,
                 rv = if (first) 0 else (payload[r + 25].toInt() and 3).coerceAtLeast(1),
                 crcOk = flags and 1 != 0,
-                tbsBytes = (b.getInt(r + 16) ushr 5) and 0x3FFF,
+                tbsBytes = (b.getInt(r + 16) ushr 5) and 0x1FFFFF,
                 mcs = mcs,
                 rbs = rbs,
                 modulation = modulation(mcs),

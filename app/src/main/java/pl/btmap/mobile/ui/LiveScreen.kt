@@ -85,7 +85,7 @@ import pl.btmap.mobile.i18n.translateMessage
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding: PaddingValues, showNeighbours: Boolean = true, showModem: Boolean = false) {
+fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding: PaddingValues, showNeighbours: Boolean = true, showModem: Boolean = false, onOpenModem: () -> Unit = {}) {
     val sims = state.snapshot.sims
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -105,7 +105,7 @@ fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding
         }
         // Modem figures (root): what the data SIM's downlink is doing right now.
         if (showModem && sims.isNotEmpty()) {
-            item(key = "modem") { ModemCard(Modifier.animateItemPlacement().enterAnimation(sims.size + 1)) }
+            item(key = "modem") { ModemCard(Modifier.animateItemPlacement().enterAnimation(sims.size + 1), onClick = onOpenModem) }
         }
     }
 }

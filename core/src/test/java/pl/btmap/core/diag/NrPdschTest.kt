@@ -49,6 +49,19 @@ class NrPdschTest {
     }
 
     @Test
+    fun `large transport blocks of a wide carrier are not cut off`() {
+        // A 100 MHz n78 slot with 4 layers and 256QAM carries ~160 kB; take a real record and
+        // write 100 000 bytes with MCS 27 into its TB field.
+        val payload = DiagCommands.logPayload(frames[56])!!.copyOf()
+        val r = 8 + 44
+        val tb = (100_000 shl 5) or (27 shl 26)
+        java.nio.ByteBuffer.wrap(payload).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(r + 16, tb)
+        val b = NrPdsch.decode(payload)[1]
+        assertEquals(100_000, b.tbsBytes)
+        assertEquals(27, b.mcs)
+    }
+
+    @Test
     fun `failed first transmission is followed by a retransmission`() {
         val failed = blocks.indexOfFirst { it.rv == 0 && !it.crcOk }
         assertTrue(failed >= 0)

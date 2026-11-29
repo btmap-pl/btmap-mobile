@@ -128,7 +128,6 @@ private enum class SettingsPage(private val pl: String, private val en: String) 
     DATA("Dane", "Data"),
     BANDS("Wymuszanie pasm", "Band locking"),
     TOOLS("Narzędzia", "Tools"),
-    MODEM("Modem na żywo", "Live modem"),
     ABOUT("O aplikacji", "About");
 
     val title: String get() = tr(pl, en)
@@ -178,11 +177,9 @@ fun SettingsScreen(
                     DatabasePage(settings, onChange, core)
                 } else if (current == SettingsPage.BANDS) {
                     BandsPage(settings) { page = SettingsPage.TOOLS }
-                } else if (current == SettingsPage.MODEM) {
-                    ModemLivePage(settings, onChange)
                 } else Card(Modifier.enterAnimation(1)) {
                     when (current) {
-                        SettingsPage.DATABASE, SettingsPage.BANDS, SettingsPage.MODEM -> Unit
+                        SettingsPage.DATABASE, SettingsPage.BANDS -> Unit
                         SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
                         SettingsPage.MEASUREMENTS -> {
                             ModemAccess(core)
@@ -220,7 +217,6 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…")
         else -> settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations") } ?: tr("nie pobrano", "not downloaded"))
     }
-    val rootActive by (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
         Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language")) { c -> ThemeIcon(c) },
@@ -230,7 +226,6 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         Triple(SettingsPage.BANDS, bandsSummary(settings)) { c -> BandLockIcon(c) },
         Triple(SettingsPage.TOOLS, toolsSummary(settings)) { c -> Icon(Icons.Outlined.Build, null, tint = c) },
         // Reads the modem's own logs (Qualcomm DIAG), which needs root.
-        if (rootActive) Triple<SettingsPage, String, @Composable (Color) -> Unit>(SettingsPage.MODEM, tr("MCS, modulacja, BLER, przepustowość (root)", "MCS, modulation, BLER, throughput (root)")) { c -> LiveIcon(c) } else null,
         Triple(SettingsPage.ABOUT, tr("Wersja ${BuildConfig.VERSION_NAME} · MIT", "Version ${BuildConfig.VERSION_NAME} · MIT")) { c -> Icon(Icons.Outlined.Info, null, tint = c) },
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1857,6 +1852,19 @@ private fun About() {
     }
     Spacer(Modifier.height(10.dp))
     DiagnosticsButton(tr("Zapisz diagnostykę", "Save diagnostics"), primary = false)
+}
+
+/** The Modem tab (root, Qualcomm): the live modem page on its own screen. */
+@Composable
+fun ModemScreen(settings: Settings, onChange: ((Settings) -> Settings) -> Unit, contentPadding: PaddingValues) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) { ModemLivePage(settings, onChange) }
 }
 
 /**

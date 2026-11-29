@@ -64,7 +64,7 @@ import pl.btmap.mobile.settings.Settings
 import pl.btmap.mobile.i18n.tr
 
 private enum class Tab(private val pl: String, private val en: String) {
-    LIVE("Live", "Live"), MAP("Mapa", "Map"), LOG("Log", "Log"), SETTINGS("Ustawienia", "Settings");
+    LIVE("Live", "Live"), MODEM("Modem", "Modem"), MAP("Mapa", "Map"), LOG("Log", "Log"), SETTINGS("Ustawienia", "Settings");
 
     val title: String get() = tr(pl, en)
 }
@@ -88,6 +88,10 @@ fun AppShell(
     onNeedStation: (CellIdentity) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.LIVE) }
+    // The Modem tab exists only with root (Qualcomm DIAG); without it the app falls back to Live.
+    val rootActive by (androidx.compose.ui.platform.LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
+    val tabs = if (rootActive) Tab.entries else Tab.entries - Tab.MODEM
+    if (tab !in tabs) tab = Tab.LIVE
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     val screen: Screen = detailKey?.let { Screen.Detail(it) } ?: Screen.TabScreen(tab)
     BackHandler(enabled = detailKey != null) { detailKey = null }
@@ -136,13 +140,12 @@ fun AppShell(
             ) { target ->
                 when (target) {
                     is Screen.TabScreen -> when (target.tab) {
-                        Tab.LIVE -> {
-                            val rootActive by (androidx.compose.ui.platform.LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
-                            LiveScreen(
-                                state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
-                                showModem = rootActive && settings.modemOnLive,
-                            )
-                        }
+                        Tab.LIVE -> LiveScreen(
+                            state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
+                            showModem = rootActive && settings.modemOnLive,
+                            onOpenModem = { tab = Tab.MODEM },
+                        )
+                        Tab.MODEM -> ModemScreen(settings, onSettingsChange, tabPadding)
                         Tab.MAP -> MapScreen(state, settings.apiBaseUrl, stationUrl, tabPadding)
                         Tab.SETTINGS -> SettingsScreen(settings, onSettingsChange, core, log.size, tabPadding)
                         Tab.LOG -> {
@@ -167,8 +170,8 @@ fun AppShell(
                 .align(Alignment.BottomCenter)
                 .then(if (m3) Modifier else Modifier.padding(bottom = nav.calculateBottomPadding() + 14.dp)),
         ) {
-            if (m3) M3NavigationBar(current = tab, onSelect = { tab = it })
-            else BottomBar(current = tab, onSelect = { tab = it })
+            if (m3) M3NavigationBar(tabs, current = tab, onSelect = { tab = it })
+            else BottomBar(tabs, current = tab, onSelect = { tab = it })
         }
     }
 }
@@ -197,6 +200,7 @@ private fun TopBar(title: String, running: Boolean) {
 private fun TabIcon(tab: Tab, color: Color) {
     when (tab) {
         Tab.LIVE -> LiveIcon(color)
+        Tab.MODEM -> ModemIcon(color)
         Tab.MAP -> MapIcon(color)
         Tab.LOG -> LogIcon(color)
         Tab.SETTINGS -> SettingsIcon(color)
@@ -210,9 +214,9 @@ private fun TabLabel(tab: Tab) {
 
 /** Material 3 navigation bar: full width, tonal container, pill indicator behind the selected icon. */
 @Composable
-private fun M3NavigationBar(current: Tab, onSelect: (Tab) -> Unit) {
+private fun M3NavigationBar(tabs: List<Tab>, current: Tab, onSelect: (Tab) -> Unit) {
     androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Tab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             NavigationBarItem(
                 selected = tab == current,
                 onClick = { onSelect(tab) },
@@ -231,7 +235,7 @@ private fun M3NavigationBar(current: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun BottomBar(tabs: List<Tab>, current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val colors = Btmap.colors
     val shape = RoundedCornerShape(24.dp)
     Row(
@@ -242,7 +246,7 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier 
             .border(1.dp, colors.divider, shape)
             .padding(6.dp),
     ) {
-        Tab.entries.forEach { tab ->
+        tabs.forEach { tab ->
             val selected = tab == current
             val bg by animateColorAsState(if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent, tween(250), label = "tabBg")
             val fg by animateColorAsState(if (selected) colors.accent else colors.muted, tween(250), label = "tabFg")
@@ -258,6 +262,7 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier 
             ) {
                 when (tab) {
                     Tab.LIVE -> LiveIcon(fg)
+                    Tab.MODEM -> ModemIcon(fg)
                     Tab.MAP -> MapIcon(fg)
                     Tab.LOG -> LogIcon(fg)
                     Tab.SETTINGS -> SettingsIcon(fg)

@@ -6,6 +6,15 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **5G throughput capped at ~260 Mb/s** on wide carriers: the transport block size of the NR PDSCH
+  log was read from 14 bits, so a 100 MHz n78 slot (up to ~160 kB) was cut short. All 21 bits are
+  read now.
+
+### Changed
+- **Live modem data has its own tab.** With root, the bottom bar gets a *Modem* tab next to Live
+  instead of the page under Settings; tapping the modem card on the Live screen opens it.
+
 ### Added
 - **Routes menu** on the Map tab: the ☰ button on the *Route* pill lists every recorded trip,
   newest first, with its date and times, length, duration, number of cell changes, average signal

@@ -258,6 +258,21 @@ fun LiveIcon(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
+/** Speed gauge: the live modem tab. */
+@Composable
+fun ModemIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(22.dp)) {
+        val stroke = Stroke(1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        val r = size.width * 0.40f
+        val c = Offset(size.width / 2, size.height * 0.62f)
+        drawArc(color, 180f, 180f, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = stroke)
+        // Needle towards the high end.
+        val a = Math.toRadians(-40.0)
+        drawLine(color, c, Offset(c.x + (r * 0.8f * Math.cos(a)).toFloat(), c.y + (r * 0.8f * Math.sin(a)).toFloat()), strokeWidth = stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawCircle(color, radius = 2.dp.toPx(), center = c)
+    }
+}
+
 @Composable
 fun LogIcon(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(22.dp)) {
