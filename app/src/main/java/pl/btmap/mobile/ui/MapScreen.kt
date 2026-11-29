@@ -121,6 +121,10 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val dataSim = state.snapshot.sims.firstOrNull { it.isDataSim } ?: state.snapshot.sims.firstOrNull()
     var operator by rememberSaveable { mutableStateOf(dataSim?.operator?.btmapName ?: "Plus") }
     var layerKey by rememberSaveable { mutableStateOf("") } // "LTE|1800" or "" for all bands
+    // Country under the map centre: the coverage chips list its networks (Poland, Romania, Ukraine).
+    var mapMcc by rememberSaveable { mutableStateOf(pl.btmap.core.radio.Countries.byMcc(dataSim?.registeredPlmn?.mcc)?.mcc ?: "260") }
+    val networks = remember(mapMcc) { Operators.networksOf(mapMcc) }
+    LaunchedEffect(networks) { if (networks.none { it.btmapName == operator }) { operator = networks.first().btmapName; layerKey = "" } }
     var layers by remember { mutableStateOf<Map<String, List<CoverageLayer>>>(emptyMap()) }
     var version by remember { mutableStateOf("0") }
     var selected by remember { mutableStateOf<StationDb.MapSite?>(null) }
@@ -194,8 +198,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         mapView.overlays.add(trackOverlay)
         mapView.overlays.add(stationsOverlay)
         val listener = object : MapListener {
-            override fun onScroll(event: ScrollEvent?): Boolean { reloadStations(); return false }
-            override fun onZoom(event: ZoomEvent?): Boolean { reloadStations(); return false }
+            private fun moved() {
+                reloadStations()
+                val c = mapView.mapCenter
+                pl.btmap.core.radio.Countries.at(c.latitude, c.longitude)?.let { mapMcc = it.mcc }
+            }
+            override fun onScroll(event: ScrollEvent?): Boolean { moved(); return false }
+            override fun onZoom(event: ZoomEvent?): Boolean { moved(); return false }
         }
         mapView.addMapListener(listener)
         mapView.onResume()
@@ -293,9 +302,9 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Plus" to "01", "T-Mobile" to "02", "Orange" to "03", "Play" to "06").forEach { (name, mnc) ->
-                            val brand = Operators.byPlmn(Plmn("260", mnc))?.let { colors.brand(Color(it.color)) } ?: colors.accent
-                            ChipButton(name, operator == name, brand) { operator = name; layerKey = "" }
+                        networks.forEach { op ->
+                            val name = op.btmapName
+                            ChipButton(name, operator == name, colors.brand(Color(op.color))) { operator = name; layerKey = "" }
                         }
                     }
                     val available = layers[operator].orEmpty()

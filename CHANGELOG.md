@@ -4,6 +4,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Romania and Ukraine on the coverage map.** The coverage chips on the Map tab list the networks
+  of the country under the map centre (Kyivstar, Vodafone UA, lifecell, 3Mob in Ukraine; Orange,
+  Vodafone, Telekom, Digi in Romania), and measurements on their networks are sent to BTMap too.
+- Romanian and Ukrainian operators are shown by name and brand colour.
+
 ## [0.1.0-beta.17] - 2026-11-29
 
 ### Added

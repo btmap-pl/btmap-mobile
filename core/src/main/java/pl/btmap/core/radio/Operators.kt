@@ -21,7 +21,28 @@ object Operators {
         Operator(Plmn("260", "11"), "Plus", "Nordisk / Plus", 0xFF13FB76),
         Operator(Plmn("260", "34"), "T-Mobile", "NetWorkS!", 0xFFE20074),
         Operator(Plmn("260", "98"), "Play", "Play (testowa)", 0xFF6C43BF),
+        // Romania (MCC 226); names as on btmap.pl.
+        Operator(Plmn("226", "01"), "Vodafone RO", "Vodafone", 0xFFE60000),
+        Operator(Plmn("226", "03"), "Telekom RO", "Telekom", 0xFFE20074),
+        Operator(Plmn("226", "05"), "Digi RO", "Digi", 0xFF1F6FD1),
+        Operator(Plmn("226", "10"), "Orange RO", "Orange", 0xFFFF7900),
+        // Ukraine (MCC 255).
+        Operator(Plmn("255", "01"), "Vodafone UA", "Vodafone", 0xFFE60000),
+        Operator(Plmn("255", "03"), "Kyivstar", "Kyivstar", 0xFF00A3E0),
+        Operator(Plmn("255", "06"), "lifecell", "lifecell", 0xFFF5B800),
+        Operator(Plmn("255", "07"), "3Mob", "3Mob", 0xFF7B4FA0),
     ).associateBy { it.plmn.numeric }
+
+    /** Main networks of a country, in the order the coverage map lists them. */
+    private val NETWORKS = mapOf(
+        "260" to listOf("01", "02", "03", "06"),
+        "226" to listOf("10", "01", "03", "05"),
+        "255" to listOf("03", "01", "06", "07"),
+    )
+
+    /** Main networks of the country with [mcc] (Poland when unknown). */
+    fun networksOf(mcc: String?): List<Operator> =
+        (NETWORKS[mcc] ?: NETWORKS.getValue("260")).mapNotNull { KNOWN["${mcc?.takeIf { NETWORKS.containsKey(it) } ?: "260"}$it"] }
 
     fun byPlmn(plmn: Plmn?): Operator? = plmn?.let { KNOWN[it.numeric] }
 
