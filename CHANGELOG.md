@@ -8,7 +8,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ### Added
 - **Romania and Ukraine on the coverage map.** The coverage chips on the Map tab list the networks
-  of the country under the map centre (Kyivstar, Vodafone UA, lifecell, 3Mob in Ukraine; Orange,
+  of the country under the map centre (Kyivstar, Vodafone UA, lifecell in Ukraine, where 3Mob
+  counts as Vodafone, whose network it uses; Orange,
   Vodafone, Telekom, Digi in Romania), and measurements on their networks are sent to BTMap too.
 - Romanian and Ukrainian operators are shown by name and brand colour.
 

@@ -30,14 +30,15 @@ object Operators {
         Operator(Plmn("255", "01"), "Vodafone UA", "Vodafone", 0xFFE60000),
         Operator(Plmn("255", "03"), "Kyivstar", "Kyivstar", 0xFF00A3E0),
         Operator(Plmn("255", "06"), "lifecell", "lifecell", 0xFFF5B800),
-        Operator(Plmn("255", "07"), "3Mob", "3Mob", 0xFF7B4FA0),
+        // 3Mob: a virtual operator on Vodafone's network.
+        Operator(Plmn("255", "07"), "Vodafone UA", "3Mob (Vodafone)", 0xFFE60000),
     ).associateBy { it.plmn.numeric }
 
     /** Main networks of a country, in the order the coverage map lists them. */
     private val NETWORKS = mapOf(
         "260" to listOf("01", "02", "03", "06"),
         "226" to listOf("10", "01", "03", "05"),
-        "255" to listOf("03", "01", "06", "07"),
+        "255" to listOf("03", "01", "06"),
     )
 
     /** Main networks of the country with [mcc] (Poland when unknown). */

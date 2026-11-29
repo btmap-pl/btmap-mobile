@@ -20,7 +20,9 @@ class CountriesTest {
 
     @Test
     fun `ukrainian networks have names and colours`() {
-        assertEquals(listOf("Kyivstar", "Vodafone UA", "lifecell", "3Mob"), Operators.networksOf("255").map { it.btmapName })
+        assertEquals(listOf("Kyivstar", "Vodafone UA", "lifecell"), Operators.networksOf("255").map { it.btmapName })
+        // 3Mob rides on Vodafone, so its cells count as Vodafone's.
+        assertEquals("Vodafone UA", Operators.byPlmn(pl.btmap.core.model.Plmn("255", "07"))?.btmapName)
         assertEquals("Kyivstar", Operators.byPlmn(pl.btmap.core.model.Plmn("255", "03"))?.displayName)
         assertEquals(listOf("Plus", "T-Mobile", "Orange", "Play"), Operators.networksOf(null).map { it.btmapName })
     }
