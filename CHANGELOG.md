@@ -4,29 +4,31 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.17] - 2026-11-29
+
+### Added
+- **Material 3 look**, on by default: tonal colours from the BTMap green in light and dark themes,
+  borderless cards, the Material navigation bar, switches, segmented buttons and buttons.
+  Settings → Appearance → *Style* switches back to the classic look. On Android 12+ *Wallpaper
+  colours* (Material You) takes the interface colours from the wallpaper; signal colours never
+  change.
+- **Routes menu** on the Map tab: the ☰ button on the *Route* pill lists every recorded trip,
+  newest first, with its date and times, length, duration, number of cell changes, average signal
+  and a strip of the signal along the way. Tap a trip to show it on the map, or delete one trip or
+  all of them. Dots on the route mark where the serving cell changed.
+
+### Changed
+- **Live modem data has its own tab.** With root, the bottom bar gets a *Modem* tab next to Live
+  instead of the page under Settings; tapping the modem card on the Live screen opens it.
+- **A new serving cell is saved at once.** As soon as Android reports a new cell on the data SIM,
+  a route point is added where it happened (no longer held back until 25 m or a minute passed),
+  and the route, cell log and history are written to storage straight away. The map redraws the
+  route as soon as a point is added instead of every 15 s.
 
 ### Fixed
 - **5G throughput capped at ~260 Mb/s** on wide carriers: the transport block size of the NR PDSCH
   log was read from 14 bits, so a 100 MHz n78 slot (up to ~160 kB) was cut short. All 21 bits are
   read now.
-
-### Changed
-- **Live modem data has its own tab.** With root, the bottom bar gets a *Modem* tab next to Live
-  instead of the page under Settings; tapping the modem card on the Live screen opens it.
-
-### Added
-- **Routes menu** on the Map tab: the ☰ button on the *Route* pill lists every recorded trip,
-  newest first, with its date and times, length, duration, number of cell changes, average signal
-  and a strip of the signal along the way. Tap a trip to show it on the map, or delete one trip or
-  all of them.
-- Dots on the route mark where the serving cell changed.
-
-### Changed
-- **A new serving cell is saved at once.** As soon as Android reports a new cell on the data SIM,
-  a route point is added where it happened (no longer held back until 25 m or a minute passed),
-  and the route, cell log and history are written to storage straight away. The map redraws the
-  route as soon as a point is added instead of every 15 s.
 
 ## [0.1.0-beta.16] - 2026-11-27
 
@@ -232,6 +234,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.17]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.17
 [0.1.0-beta.16]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.16
 [0.1.0-beta.15]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.15
 [0.1.0-beta.14]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.14
