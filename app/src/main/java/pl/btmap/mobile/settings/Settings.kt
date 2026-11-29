@@ -15,6 +15,10 @@ import pl.btmap.mobile.i18n.AppLanguage
 /** User settings. Monitoring in the background is not a setting: the app adapts on its own. */
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** Interface style: Material 3 (tonal surfaces, M3 components) instead of the classic look. */
+    val designM3: Boolean = true,
+    /** Material 3 only: colours from the wallpaper (Material You, Android 12+). */
+    val dynamicColor: Boolean = false,
     /** UI language; SYSTEM follows the phone. */
     val language: AppLanguage = AppLanguage.SYSTEM,
     /** Cell refresh while the app is on screen. */
@@ -77,6 +81,8 @@ class SettingsStore(context: Context) {
         val d = Settings()
         return Settings(
             theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", null)!!) }.getOrDefault(d.theme),
+            designM3 = prefs.getBoolean("designM3", d.designM3),
+            dynamicColor = prefs.getBoolean("dynamicColor", d.dynamicColor),
             language = runCatching { AppLanguage.valueOf(prefs.getString("language", null)!!) }.getOrDefault(d.language),
             liveRefreshMs = prefs.getLong("liveRefreshMs", d.liveRefreshMs),
             apiBaseUrl = prefs.getString("apiBaseUrl", null)?.takeIf { it.isNotBlank() } ?: d.apiBaseUrl,
@@ -101,6 +107,8 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString("theme", s.theme.name)
             .putString("language", s.language.name)
+            .putBoolean("designM3", s.designM3)
+            .putBoolean("dynamicColor", s.dynamicColor)
             .putLong("liveRefreshMs", s.liveRefreshMs)
             .putString("apiBaseUrl", s.apiBaseUrl)
             .putBoolean("notificationSignal", s.notificationSignal)

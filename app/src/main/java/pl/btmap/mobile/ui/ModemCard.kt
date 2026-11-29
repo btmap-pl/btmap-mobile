@@ -50,7 +50,7 @@ fun ModemCard(modifier: Modifier = Modifier) {
             .padding(horizontal = 16.dp)
             .clip(shape)
             .background(colors.card)
-            .border(1.dp, colors.divider, shape)
+            .border(1.dp, colors.cardBorder, shape)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

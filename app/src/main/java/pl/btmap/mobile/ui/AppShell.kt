@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -157,15 +158,17 @@ fun AppShell(
                 }
             }
         }
+        val m3 = Btmap.colors.m3
         AnimatedVisibility(
             visible = detailKey == null,
             enter = slideInVertically(tween(300)) { it } + fadeIn(),
             exit = slideOutVertically(tween(250)) { it } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = nav.calculateBottomPadding() + 14.dp),
+                .then(if (m3) Modifier else Modifier.padding(bottom = nav.calculateBottomPadding() + 14.dp)),
         ) {
-            BottomBar(current = tab, onSelect = { tab = it })
+            if (m3) M3NavigationBar(current = tab, onSelect = { tab = it })
+            else BottomBar(current = tab, onSelect = { tab = it })
         }
     }
 }
@@ -187,6 +190,43 @@ private fun TopBar(title: String, running: Boolean) {
         ) { Text(it, style = MaterialTheme.typography.headlineMedium) }
         Spacer(Modifier.width(4.dp))
         PulseDot(if (running) Btmap.colors.good else Btmap.colors.faint, active = running)
+    }
+}
+
+@Composable
+private fun TabIcon(tab: Tab, color: Color) {
+    when (tab) {
+        Tab.LIVE -> LiveIcon(color)
+        Tab.MAP -> MapIcon(color)
+        Tab.LOG -> LogIcon(color)
+        Tab.SETTINGS -> SettingsIcon(color)
+    }
+}
+
+@Composable
+private fun TabLabel(tab: Tab) {
+    Text(tab.title, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Material 3 navigation bar: full width, tonal container, pill indicator behind the selected icon. */
+@Composable
+private fun M3NavigationBar(current: Tab, onSelect: (Tab) -> Unit) {
+    androidx.compose.material3.NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Tab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = tab == current,
+                onClick = { onSelect(tab) },
+                icon = { TabIcon(tab, androidx.compose.material3.LocalContentColor.current) },
+                label = { TabLabel(tab) },
+                colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
+        }
     }
 }
 

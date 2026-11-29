@@ -134,7 +134,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                     ),
                 )
             }
-            .border(1.dp, colors.divider, shape)
+            .border(1.dp, colors.cardBorder, shape)
             .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow))
             .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {

@@ -245,7 +245,7 @@ private fun DetailCard(modifier: Modifier = Modifier, content: @Composable () ->
             .fillMaxWidth()
             .clip(shape)
             .background(Btmap.colors.card)
-            .border(1.dp, Btmap.colors.divider, shape)
+            .border(1.dp, Btmap.colors.cardBorder, shape)
             .padding(18.dp),
     ) { content() }
 }

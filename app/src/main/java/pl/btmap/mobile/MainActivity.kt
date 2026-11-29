@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            BtmapTheme(settings.theme) {
+            BtmapTheme(settings.theme, m3 = settings.designM3, dynamic = settings.dynamicColor) {
                 Root(core, settings, store::update)
             }
         }

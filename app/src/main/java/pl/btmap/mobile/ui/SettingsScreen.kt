@@ -71,6 +71,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -745,6 +746,10 @@ private fun OperatorChip(op: DbOperator, selected: Boolean, onClick: () -> Unit)
 @Composable
 private fun WideButton(text: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
     val colors = Btmap.colors
+    if (colors.m3) {
+        M3Button(text, true, primary, danger, Modifier.fillMaxWidth().height(48.dp), onClick)
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val tint = if (danger) colors.bad else if (primary) colors.accent else MaterialTheme.colorScheme.onSurface
     Text(
@@ -761,6 +766,22 @@ private fun WideButton(text: String, primary: Boolean = false, danger: Boolean =
         fontWeight = FontWeight.Bold,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
+}
+
+/** Material 3 buttons: filled for the main action, outlined in the error colour for danger, tonal otherwise. */
+@Composable
+private fun M3Button(text: String, enabled: Boolean, primary: Boolean, danger: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val label: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = { Text(text, style = MaterialTheme.typography.labelLarge) }
+    when {
+        primary -> androidx.compose.material3.Button(onClick, modifier, enabled = enabled, content = label)
+        danger -> androidx.compose.material3.OutlinedButton(
+            onClick, modifier, enabled = enabled,
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+            content = label,
+        )
+        else -> androidx.compose.material3.FilledTonalButton(onClick, modifier, enabled = enabled, content = label)
+    }
 }
 
 private fun relativeTime(millis: Long): String {
@@ -1568,6 +1589,21 @@ private fun BandChips(bands: List<Int>, label: (Int) -> String, selected: Set<In
 
 @Composable
 private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    Label(tr("Styl", "Style"))
+    Segmented(
+        options = listOf(true to "Material 3", false to tr("Klasyczny", "Classic")),
+        selected = settings.designM3,
+        onSelect = { m3 -> onChange { it.copy(designM3 = m3) } },
+    )
+    if (settings.designM3 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        Spacer(Modifier.height(6.dp))
+        ToggleRow(
+            tr("Kolory z tapety", "Wallpaper colours"),
+            tr("Material You: barwy interfejsu z tapety telefonu. Kolory sygnału zostają bez zmian.", "Material You: interface colours from the phone's wallpaper. Signal colours stay the same."),
+            settings.dynamicColor,
+        ) { on -> onChange { it.copy(dynamicColor = on) } }
+    }
+    Spacer(Modifier.height(14.dp))
     Label(tr("Motyw", "Theme"))
     Segmented(
         options = listOf(ThemeMode.SYSTEM to "Auto", ThemeMode.LIGHT to tr("Jasny", "Light"), ThemeMode.DARK to tr("Ciemny", "Dark")),
@@ -2002,7 +2038,7 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
             .fillMaxWidth()
             .clip(shape)
             .background(Btmap.colors.card)
-            .border(1.dp, Btmap.colors.divider, shape)
+            .border(1.dp, Btmap.colors.cardBorder, shape)
             .padding(18.dp),
     ) { content() }
 }
@@ -2041,7 +2077,8 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChang
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(
+        if (Btmap.colors.m3) Switch(checked = checked, onCheckedChange = onChange)
+        else Switch(
             checked = checked,
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
@@ -2058,6 +2095,10 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChang
 /** Pill-shaped segmented selector with an animated selection. */
 @Composable
 private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    if (Btmap.colors.m3) {
+        M3Segmented(options, selected, onSelect)
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -2088,6 +2129,20 @@ private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect:
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> M3Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (value, label) ->
+            SegmentedButton(
+                selected = value == selected,
+                onClick = { onSelect(value) },
+                shape = androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, options.size),
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
 @Composable
 private fun ActionButton(
     text: String,
@@ -2097,6 +2152,10 @@ private fun ActionButton(
     onClick: () -> Unit,
 ) {
     val colors = Btmap.colors
+    if (colors.m3) {
+        M3Button(text, enabled, primary, danger, Modifier, onClick)
+        return
+    }
     val tint = when {
         !enabled -> colors.faint
         danger -> colors.bad

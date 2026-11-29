@@ -654,7 +654,7 @@ private fun SiteCard(site: StationDb.MapSite, state: LiveState, stationUrl: (pl.
             .shadow(14.dp, RoundedCornerShape(20.dp))
             .clip(RoundedCornerShape(20.dp))
             .background(colors.card)
-            .border(1.dp, colors.divider, RoundedCornerShape(20.dp))
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
             .clickable { url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
             .padding(14.dp),
     ) {
