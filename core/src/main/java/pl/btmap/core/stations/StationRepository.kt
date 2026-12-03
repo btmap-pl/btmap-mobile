@@ -94,10 +94,10 @@ class StationRepository(context: Context) {
     /** The user's own file first (it is what they trust for their area), then the selected database. */
     private fun lookupOrder(): List<StationSource> = listOf(StationSource.CUSTOM, _source.value).distinct()
 
-    /** The database's record of one cell (TAC, PCI, channel), or null if it is not listed. Off the main thread. */
-    fun cellRecord(key: DbCellKey): StationDb.CellRecord? = lookupOrder().firstNotNullOfOrNull { source ->
-        runCatching { db.cellRecord(source, key.plmn.mcc.toInt(), key.plmn.mnc.toInt(), key.rat, key.node, key.cid) }.getOrNull()
-    }
+    /** The database's rows for one cell (TAC, PCI, channel); empty if it is not listed. Off the main thread. */
+    fun cellRecords(key: DbCellKey): List<StationDb.CellRecord> = lookupOrder().firstNotNullOfOrNull { source ->
+        runCatching { db.cellRecords(source, key.plmn.mcc.toInt(), key.plmn.mnc.toInt(), key.rat, key.node, key.cid) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }.orEmpty()
 
     /** Station of a node in the selected database, or null. Call off the main thread. */
     fun find(key: NodeKey): Station? = lookupOrder().firstNotNullOfOrNull { find(it, key) }

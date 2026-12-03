@@ -54,16 +54,24 @@ data class LiveState(
     val apiError: String? = null,
     /** Neighbours named from the station database, by [NeighbourKey]; null = looked up, not found. */
     val neighbours: Map<NeighbourKey, StationRepository.NeighbourMatch?> = emptyMap(),
-    /** The station database's record of each serving cell; null = looked up, the cell is not listed. */
-    val dbCells: Map<pl.btmap.core.stations.DbCellKey, pl.btmap.core.stations.StationDb.CellRecord?> = emptyMap(),
+    /** The station database's rows for each looked-up cell; an empty list = the cell is not listed. */
+    val dbCells: Map<pl.btmap.core.stations.DbCellKey, List<pl.btmap.core.stations.StationDb.CellRecord>> = emptyMap(),
 ) {
-    /** What the station database has for this cell (TAC, PCI, channel), or null if unknown or not listed. */
-    fun dbCellOf(identity: CellIdentity): pl.btmap.core.stations.StationDb.CellRecord? =
-        pl.btmap.core.stations.DbCellKey.of(identity)?.let { dbCells[it] }
+    /**
+     * The database row that describes this cell (TAC, PCI, channel), or null if unknown. A cell id
+     * listed several times (GSM, without a node) counts only when one row has the phone's LAC or
+     * there is a single row; otherwise it cannot be told which one is meant.
+     */
+    fun dbCellOf(identity: CellIdentity): pl.btmap.core.stations.StationDb.CellRecord? {
+        val rows = pl.btmap.core.stations.DbCellKey.of(identity)?.let { dbCells[it] }.orEmpty()
+        return rows.firstOrNull { it.area != null && it.area == identity.areaCode }
+            ?: rows.singleOrNull()
+            ?: rows.firstOrNull()?.takeIf { identity.rat == Rat.LTE || identity.rat == Rat.NR }
+    }
 
     /** True when the cell was looked up and the database does not list it (a new cell). */
     fun isNewInDb(identity: CellIdentity): Boolean =
-        pl.btmap.core.stations.DbCellKey.of(identity)?.let { it in dbCells && dbCells[it] == null } == true
+        pl.btmap.core.stations.DbCellKey.of(identity)?.let { dbCells[it]?.isEmpty() } == true
 
     /** Database match for a neighbour seen by a SIM on [plmn]. */
     fun neighbourOf(cell: Cell, plmn: Plmn?): StationRepository.NeighbourMatch? =
@@ -316,8 +324,8 @@ class BtmapCore(
         for (key in keys) {
             if (!synchronized(cellsInFlight) { cellsInFlight.add(key) }) continue
             scope.launch(Dispatchers.IO) {
-                val record = stations.cellRecord(key)
-                _state.update { it.copy(dbCells = it.dbCells + (key to record)) }
+                val rows = stations.cellRecords(key)
+                _state.update { it.copy(dbCells = it.dbCells + (key to rows)) }
             }
         }
     }
