@@ -138,6 +138,8 @@ class BtmapCore(
 
     private var jobs: List<Job> = emptyList()
     private val inFlight = mutableSetOf<NodeKey>()
+    /** Cells whose database record is being read; declared before init, which clears it. */
+    private val cellsInFlight = mutableSetOf<pl.btmap.core.stations.DbCellKey>()
     /** Last failed lookup per node, so an offline phone does not retry on every refresh. */
     private val failedAt = mutableMapOf<NodeKey, Long>()
 
@@ -307,8 +309,6 @@ class BtmapCore(
         lookup(snap.sims.flatMap { sim -> sim.cells }.mapNotNull(NodeKey::of))
         lookupCells(snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.map { it.identity } })
     }
-
-    private val cellsInFlight = mutableSetOf<pl.btmap.core.stations.DbCellKey>()
 
     /** Reads the database's record of each cell (TAC, PCI, channel), to show what the network changed. */
     private fun lookupCells(ids: List<CellIdentity>) {
