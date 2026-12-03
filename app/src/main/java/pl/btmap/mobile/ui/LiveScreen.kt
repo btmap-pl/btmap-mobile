@@ -208,7 +208,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                     MetricsRow(cell)
                 }
                 Spacer(Modifier.height(18.dp))
-                IdentityGrid(cell, carrier?.bandwidthLabel)
+                IdentityGrid(cell, carrier?.bandwidthLabel, state)
                 StationBlock(cell, state, stationUrl)
             }
         }
@@ -423,12 +423,20 @@ private fun NoMeasurement(carrier: Carrier) {
 // ---- Identity ------------------------------------------------------------------------------
 
 @Composable
-private fun IdentityGrid(cell: Cell, bandwidth: String? = null) {
+private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null) {
     val id = cell.identity
+    // Where the network now reports something else than the station database: the database value struck through.
+    val changed = DbChanges.of(id, state?.dbCellOf(id))
+    val areaLabel = if (id.rat == Rat.LTE || id.rat == Rat.NR) "TAC" else "LAC"
+    val previous = buildMap {
+        changed.area?.let { put(areaLabel, it) }
+        changed.pci?.let { put(physicalLabel(id.rat), it) }
+        changed.channel?.let { put(channelLabel(id.rat), it) }
+    }
     val rows = listOfNotNull(
         (if (id.rat == Rat.NR) "gNB:CID" else if (id.rat == Rat.LTE) "eNB:CID" else "RNC:CID") to id.nodeLabel,
         (if (id.rat == Rat.NR) "NCI" else "CI") to id.cid?.toString(),
-        (if (id.rat == Rat.LTE || id.rat == Rat.NR) "TAC" else "LAC") to id.areaCode?.toString(),
+        areaLabel to id.areaCode?.toString(),
         physicalLabel(id.rat) to id.physicalId?.toString(),
         channelLabel(id.rat) to id.channel?.toString(),
         "DL" to id.band?.downlinkMhz?.let { "%.1f MHz".format(it) },
@@ -442,7 +450,9 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null) {
                 pair.forEach { (label, value) ->
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.width(76.dp), style = MaterialTheme.typography.bodyMedium, color = Btmap.colors.muted)
-                        Text(value!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        val old = previous[label]
+                        if (old != null) ChangedValue(old, value!!)
+                        else Text(value!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))

@@ -42,34 +42,6 @@ class CellLogTest {
     )
 
     @Test
-    fun `a cell whose pci and channel change keeps the old values`() {
-        val eci = 15087L * 256 + 2
-        val log = CellLog()
-        log.record(snapshot(1_000, cell(364, 1355, eci, CellRole.PRIMARY, -100)), null)
-        log.record(snapshot(2_000, cell(364, 1355, eci, CellRole.PRIMARY, -101)), null)
-        assertTrue(log.entries.value.single().changes.isEmpty())
-        log.record(snapshot(3_000, cell(120, 1300, eci, CellRole.PRIMARY, -99)), null)
-        val e = log.entries.value.single()
-        assertEquals(120, e.identity.physicalId)
-        assertEquals("364", e.previous(CellChange.Field.PCI))
-        assertEquals("1355", e.previous(CellChange.Field.CHANNEL))
-        assertEquals(3_000L, e.changes.first().atMillis)
-        assertEquals(null, e.previous(CellChange.Field.AREA))
-    }
-
-    @Test
-    fun `cell changes survive saving`() {
-        val eci = 15087L * 256 + 2
-        val file = java.io.File.createTempFile("log", ".json").apply { delete(); deleteOnExit() }
-        val log = CellLog(file)
-        log.record(snapshot(1_000, cell(364, 1355, eci, CellRole.PRIMARY, -100)), null)
-        log.record(snapshot(2_000, cell(120, 1355, eci, CellRole.PRIMARY, -100)), null)
-        log.flush()
-        val loaded = CellLog(file).apply { loadFromDisk() }
-        assertEquals("364", loaded.entries.value.single().previous(CellChange.Field.PCI))
-    }
-
-    @Test
     fun `logs only cells the phone is connected to`() {
         val log = CellLog()
         log.record(

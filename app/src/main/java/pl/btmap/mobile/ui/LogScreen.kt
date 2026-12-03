@@ -138,19 +138,22 @@ private fun LogRow(
                     MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.width(10.dp))
-                // TAC and PCI the network changed: the old value struck through in red before the new one.
+                // TAC and PCI the station database lists differently: its value struck through in red first.
+                val changed = DbChanges.of(id, state.dbCellOf(id))
                 val bad = Btmap.colors.bad
                 Text(
                     androidx.compose.ui.text.buildAnnotatedString {
                         val parts = listOfNotNull(
                             id.nodeLabel?.let { null to it },
-                            id.areaCode?.let { e.previous(pl.btmap.core.CellChange.Field.AREA) to it.toString() },
-                            id.physicalId?.let { e.previous(pl.btmap.core.CellChange.Field.PCI) to it.toString() },
+                            id.areaCode?.let { changed.area to it.toString() },
+                            id.physicalId?.let { changed.pci to it.toString() },
                         )
                         parts.forEachIndexed { i, (old, value) ->
                             if (i > 0) append("  |  ")
-                            if (old != null && old != value) {
-                                pushStyle(androidx.compose.ui.text.SpanStyle(color = bad, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)); append(old); pop()
+                            if (old != null) {
+                                pushStyle(androidx.compose.ui.text.SpanStyle(color = bad, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough))
+                                append(old)
+                                pop()
                                 append(" ")
                             }
                             append(value)

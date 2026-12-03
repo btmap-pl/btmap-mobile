@@ -149,6 +149,22 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         }
     }
 
+    /** What the database has for one cell: its TAC/LAC, PCI and channel. */
+    data class CellRecord(val area: Int?, val pci: Int?, val channel: Int?)
+
+    /** The cell [cid] of [node] (eNB/gNB/RNC; null for GSM), or null when the database does not list it. */
+    fun cellRecord(source: StationSource, mcc: Int, mnc: Int, rat: Rat, node: Long?, cid: Long): CellRecord? {
+        val sql = """SELECT area, pci, ch FROM cells
+            WHERE src = ? AND mcc = ? AND mnc = ? AND rat = ? AND cid = ? AND (? = -1 OR node = ?)
+            ORDER BY (area IS NOT NULL) + (pci IS NOT NULL) + (ch IS NOT NULL) DESC LIMIT 1"""
+        val args = arrayOf(source.id.toString(), mcc.toString(), mnc.toString(), rat.ordinal.toString(), cid.toString(), (node ?: -1).toString(), (node ?: -1).toString())
+        return readableDatabase.rawQuery(sql, args).use {
+            if (!it.moveToFirst()) return null
+            fun int(i: Int) = if (it.isNull(i)) null else it.getInt(i)
+            CellRecord(int(0), int(1), int(2))
+        }
+    }
+
     fun findNode(source: StationSource, mcc: Int, mnc: Int, rat: Rat, node: Long): DbSite? {
         val db = readableDatabase
         val sql = """SELECT s.station, s.name, s.lat, s.lng, s.ext, GROUP_CONCAT(DISTINCT c.ch), s.bands

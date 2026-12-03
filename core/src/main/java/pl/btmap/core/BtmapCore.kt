@@ -54,7 +54,17 @@ data class LiveState(
     val apiError: String? = null,
     /** Neighbours named from the station database, by [NeighbourKey]; null = looked up, not found. */
     val neighbours: Map<NeighbourKey, StationRepository.NeighbourMatch?> = emptyMap(),
+    /** The station database's record of each serving cell; null = looked up, the cell is not listed. */
+    val dbCells: Map<pl.btmap.core.stations.DbCellKey, pl.btmap.core.stations.StationDb.CellRecord?> = emptyMap(),
 ) {
+    /** What the station database has for this cell (TAC, PCI, channel), or null if unknown or not listed. */
+    fun dbCellOf(identity: CellIdentity): pl.btmap.core.stations.StationDb.CellRecord? =
+        pl.btmap.core.stations.DbCellKey.of(identity)?.let { dbCells[it] }
+
+    /** True when the cell was looked up and the database does not list it (a new cell). */
+    fun isNewInDb(identity: CellIdentity): Boolean =
+        pl.btmap.core.stations.DbCellKey.of(identity)?.let { it in dbCells && dbCells[it] == null } == true
+
     /** Database match for a neighbour seen by a SIM on [plmn]. */
     fun neighbourOf(cell: Cell, plmn: Plmn?): StationRepository.NeighbourMatch? =
         NeighbourKey.of(cell, plmn, fix)?.let { neighbours[it] }
@@ -137,7 +147,8 @@ class BtmapCore(
         scope.launch {
             stations.version.collect {
                 synchronized(inFlight) { failedAt.clear() }
-                _state.update { it.copy(stations = emptyMap(), neighbours = emptyMap()) }
+                synchronized(cellsInFlight) { cellsInFlight.clear() }
+                _state.update { it.copy(stations = emptyMap(), neighbours = emptyMap(), dbCells = emptyMap()) }
             }
         }
     }
@@ -157,6 +168,7 @@ class BtmapCore(
     /** Looks up the BTMap station of a cell that is not being served right now (e.g. from the log). */
     fun ensureStation(identity: CellIdentity) {
         NodeKey.of(identity)?.let { lookup(listOf(it)) }
+        lookupCells(listOf(identity))
     }
 
     private val _mode = MutableStateFlow(PowerMode.LIVE)
@@ -293,6 +305,21 @@ class BtmapCore(
     private fun resolveStations(snap: NetworkSnapshot) {
         // Serving cells, and neighbours whose eNB is already known (learned earlier on this phone).
         lookup(snap.sims.flatMap { sim -> sim.cells }.mapNotNull(NodeKey::of))
+        lookupCells(snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.map { it.identity } })
+    }
+
+    private val cellsInFlight = mutableSetOf<pl.btmap.core.stations.DbCellKey>()
+
+    /** Reads the database's record of each cell (TAC, PCI, channel), to show what the network changed. */
+    private fun lookupCells(ids: List<CellIdentity>) {
+        val keys = ids.mapNotNull(pl.btmap.core.stations.DbCellKey::of).distinct().filter { it !in _state.value.dbCells }
+        for (key in keys) {
+            if (!synchronized(cellsInFlight) { cellsInFlight.add(key) }) continue
+            scope.launch(Dispatchers.IO) {
+                val record = stations.cellRecord(key)
+                _state.update { it.copy(dbCells = it.dbCells + (key to record)) }
+            }
+        }
     }
 
     /** Names measured neighbours (channel + PCI) from the station database, near the current position. */

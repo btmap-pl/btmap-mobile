@@ -94,6 +94,11 @@ class StationRepository(context: Context) {
     /** The user's own file first (it is what they trust for their area), then the selected database. */
     private fun lookupOrder(): List<StationSource> = listOf(StationSource.CUSTOM, _source.value).distinct()
 
+    /** The database's record of one cell (TAC, PCI, channel), or null if it is not listed. Off the main thread. */
+    fun cellRecord(key: DbCellKey): StationDb.CellRecord? = lookupOrder().firstNotNullOfOrNull { source ->
+        runCatching { db.cellRecord(source, key.plmn.mcc.toInt(), key.plmn.mnc.toInt(), key.rat, key.node, key.cid) }.getOrNull()
+    }
+
     /** Station of a node in the selected database, or null. Call off the main thread. */
     fun find(key: NodeKey): Station? = lookupOrder().firstNotNullOfOrNull { find(it, key) }
 
@@ -312,4 +317,28 @@ class StationRepository(context: Context) {
         if (_source.value == source) _version.update { it + 1 }
     }
 
+}
+
+/**
+ * One cell as the station database keys it: network, technology, node (eNB/gNB/RNC; none for GSM)
+ * and the cell number within it.
+ */
+data class DbCellKey(val plmn: pl.btmap.core.model.Plmn, val rat: Rat, val node: Long?, val cid: Long) {
+    companion object {
+        fun of(id: pl.btmap.core.model.CellIdentity): DbCellKey? {
+            val plmn = id.plmn ?: return null
+            return when (id.rat) {
+                Rat.LTE -> {
+                    val node = id.nodeId ?: id.cid?.shr(8) ?: return null
+                    DbCellKey(plmn, id.rat, node, id.localCellId?.toLong() ?: id.cid?.and(0xFF) ?: return null)
+                }
+                Rat.NR -> DbCellKey(plmn, id.rat, id.nodeId ?: return null, id.localCellId?.toLong() ?: return null)
+                Rat.WCDMA -> {
+                    val ci = id.cid ?: return null
+                    DbCellKey(plmn, id.rat, id.nodeId ?: (ci shr 16), id.localCellId?.toLong() ?: (ci and 0xFFFF))
+                }
+                Rat.GSM -> DbCellKey(plmn, id.rat, null, id.cid ?: return null)
+            }
+        }
+    }
 }

@@ -19,11 +19,6 @@ import pl.btmap.core.persist.Codec.intOrNull
 import pl.btmap.core.persist.Codec.stringOrNull
 import java.io.File
 
-/** A parameter of a logged cell that the network changed while the cell kept its identity. */
-data class CellChange(val field: Field, val old: String, val new: String, val atMillis: Long) {
-    enum class Field { PCI, AREA, CHANNEL, BAND, BANDWIDTH }
-}
-
 /** One cell the phone was connected to (PCell, CA secondary or the NR leg of EN-DC). */
 data class LogEntry(
     val key: String,
@@ -47,13 +42,8 @@ data class LogEntry(
     val history: List<Int>,
     /** Where the phone was at the last sample. */
     val lastFix: GeoFix?,
-    /** Parameters that changed while the cell kept its identity (PCI, TAC, channel…), oldest first. */
-    val changes: List<CellChange> = emptyList(),
 ) {
     val plmn: Plmn? get() = identity.plmn ?: simPlmn
-
-    /** The value [field] had before its latest change, or null if it never changed. */
-    fun previous(field: CellChange.Field): String? = changes.lastOrNull { it.field == field }?.old
 }
 
 /**
@@ -125,8 +115,6 @@ class CellLog(
                     )
                 } else {
                     val better = dbm != null && (prev.bestDbm == null || dbm > prev.bestDbm)
-                    // A serving sample that reports different parameters for the same cell: keep the old values.
-                    val changed = if (serving) changesOf(prev.identity, id, now) else emptyList()
                     prev.copy(
                         // A neighbour sample must not erase what a serving sample taught us.
                         identity = if (serving || prev.identity.cid == null) id.mergedWith(prev.identity) else prev.identity,
@@ -140,7 +128,6 @@ class CellLog(
                         lastTaMeters = cell.taDistanceMeters ?: prev.lastTaMeters,
                         history = if (dbm == null) prev.history else (prev.history + dbm).takeLast(HISTORY),
                         lastFix = fix ?: prev.lastFix,
-                        changes = if (changed.isEmpty()) prev.changes else (prev.changes + changed).takeLast(MAX_CHANGES),
                     )
                 }
             }
@@ -148,19 +135,6 @@ class CellLog(
             if (sorted.size > maxEntries) sorted.take(maxEntries) else sorted
         }
         dirty = true
-    }
-
-    /** Parameters both samples report and that differ; a value missing on either side is no change. */
-    private fun changesOf(old: CellIdentity, new: CellIdentity, at: Long): List<CellChange> {
-        fun diff(field: CellChange.Field, a: Any?, b: Any?) =
-            if (a != null && b != null && a != b) CellChange(field, a.toString(), b.toString(), at) else null
-        return listOfNotNull(
-            diff(CellChange.Field.PCI, old.physicalId, new.physicalId),
-            diff(CellChange.Field.AREA, old.areaCode, new.areaCode),
-            diff(CellChange.Field.CHANNEL, old.channel, new.channel),
-            diff(CellChange.Field.BAND, old.band?.label, new.band?.label),
-            diff(CellChange.Field.BANDWIDTH, old.bandwidthKhz, new.bandwidthKhz),
-        )
     }
 
     private fun CellIdentity.mergedWith(old: CellIdentity) = copy(
@@ -239,9 +213,6 @@ class CellLog(
                 e.lastTaMeters?.let { put("ta", it) }
                 put("h", Codec.ints(e.history.takeLast(PERSISTED_HISTORY)))
                 e.lastFix?.let { put("lf", Codec.fix(it)) }
-                if (e.changes.isNotEmpty()) put("ch", JSONArray().apply {
-                    e.changes.forEach { c -> put(JSONArray().put(c.field.name).put(c.old).put(c.new).put(c.atMillis)) }
-                })
             })
         }
         Codec.writeAtomically(target, array.toString())
@@ -271,14 +242,6 @@ class CellLog(
                     lastTaMeters = o.intOrNull("ta"),
                     history = Codec.ints(o.optJSONArray("h")).filter { it < -44 },
                     lastFix = o.optJSONObject("lf")?.let(Codec::fix),
-                    changes = o.optJSONArray("ch")?.let { a ->
-                        (0 until a.length()).mapNotNull { j ->
-                            runCatching {
-                                val c = a.getJSONArray(j)
-                                CellChange(CellChange.Field.valueOf(c.getString(0)), c.getString(1), c.getString(2), c.getLong(3))
-                            }.getOrNull()
-                        }
-                    }.orEmpty(),
                 )
             }.getOrNull()
         }.sortedByDescending { it.firstSeenMillis }
@@ -315,7 +278,6 @@ class CellLog(
         }
 
         const val HISTORY = 120
-        private const val MAX_CHANGES = 20
         private const val PERSISTED_HISTORY = 60
     }
 }

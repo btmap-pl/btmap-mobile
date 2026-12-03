@@ -7,10 +7,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- **Cell changes in the log.** When the network changes a cell's PCI, TAC/LAC, channel, band or
-  bandwidth while the cell keeps its identity, the log keeps the old value: the list and the cell
-  details show it struck through in red next to the new one, and the details list every change
-  with its time.
+- **Cell changes against the station database.** When the network reports a different TAC/LAC, PCI
+  or channel for a cell than the station database (BTSearch, BTMap or your own .ntm) lists, the
+  Live screen, the log and the cell details show the database value struck through in red next
+  to the current one. A cell the database does not list yet is marked as new in its details.
 - **Romania and Ukraine on the coverage map.** The coverage chips on the Map tab list the networks
   of the country under the map centre (Kyivstar, Vodafone UA, lifecell in Ukraine, where 3Mob
   counts as Vodafone, whose network it uses; Orange,
