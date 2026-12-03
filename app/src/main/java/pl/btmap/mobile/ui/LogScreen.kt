@@ -138,8 +138,24 @@ private fun LogRow(
                     MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.width(10.dp))
+                // TAC and PCI the network changed: the old value struck through in red before the new one.
+                val bad = Btmap.colors.bad
                 Text(
-                    listOfNotNull(id.nodeLabel, id.areaCode?.toString(), id.physicalId?.toString()).joinToString("  |  "),
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        val parts = listOfNotNull(
+                            id.nodeLabel?.let { null to it },
+                            id.areaCode?.let { e.previous(pl.btmap.core.CellChange.Field.AREA) to it.toString() },
+                            id.physicalId?.let { e.previous(pl.btmap.core.CellChange.Field.PCI) to it.toString() },
+                        )
+                        parts.forEachIndexed { i, (old, value) ->
+                            if (i > 0) append("  |  ")
+                            if (old != null && old != value) {
+                                pushStyle(androidx.compose.ui.text.SpanStyle(color = bad, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)); append(old); pop()
+                                append(" ")
+                            }
+                            append(value)
+                        }
+                    },
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )

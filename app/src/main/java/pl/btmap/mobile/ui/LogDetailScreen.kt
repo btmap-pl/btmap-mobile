@@ -42,7 +42,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import pl.btmap.core.CellChange
 import pl.btmap.core.LiveState
 import pl.btmap.core.LogEntry
 import pl.btmap.core.api.Station
@@ -123,16 +125,33 @@ fun LogDetailScreen(
             )
         }
 
+        val areaLabel = if (isNode) "TAC" else "LAC"
+        val pciLabel = when (id.rat) { Rat.LTE, Rat.NR -> "PCI"; Rat.WCDMA -> "PSC"; Rat.GSM -> "BSIC" }
+        val channelLabel = when (id.rat) { Rat.LTE -> "EARFCN"; Rat.NR -> "NR-ARFCN"; Rat.WCDMA -> "UARFCN"; Rat.GSM -> "ARFCN" }
+        val bandLabel = tr("Pasmo", "Band")
+        val widthLabel = tr("Szerokość", "Bandwidth")
+        fun mhz(khz: String) = khz.toIntOrNull()?.let { if (it % 1000 == 0) "${it / 1000} MHz" else "%.1f MHz".format(it / 1000.0) } ?: khz
+        // The value each parameter had before the network changed it, shown struck through.
+        val previous = buildMap {
+            entry.previous(CellChange.Field.AREA)?.let { put(areaLabel, it) }
+            entry.previous(CellChange.Field.PCI)?.let { put(pciLabel, it) }
+            entry.previous(CellChange.Field.CHANNEL)?.let { put(channelLabel, it) }
+            entry.previous(CellChange.Field.BAND)?.let { put(bandLabel, "$it MHz") }
+            entry.previous(CellChange.Field.BANDWIDTH)?.let { put(widthLabel, mhz(it)) }
+        }
+
         // Identity
         DetailCard(Modifier.enterAnimation(2)) {
             CardTitle(tr("Identyfikacja", "Identity"))
             KeyValues(
+                previous = previous,
+                rows =
                 listOf(
                     (if (id.rat == Rat.NR) "gNB" else if (id.rat == Rat.LTE) "eNB" else "RNC") to id.nodeId?.toString(),
                     "CID" to id.localCellId?.toString(),
                     tr("Sektor", "Sector") to (if (isNode) CellMath.sector(id.localCellId)?.toString() else null),
                     (if (id.rat == Rat.NR) "NCI" else "CI") to id.cid?.toString(),
-                    (if (isNode) "TAC" else "LAC") to id.areaCode?.toString(),
+                    areaLabel to id.areaCode?.toString(),
                     "PLMN" to id.plmn?.toString(),
                 ),
             )
@@ -142,16 +161,46 @@ fun LogDetailScreen(
         DetailCard(Modifier.enterAnimation(3)) {
             CardTitle("Radio")
             KeyValues(
-                listOf(
-                    (when (id.rat) { Rat.LTE, Rat.NR -> "PCI"; Rat.WCDMA -> "PSC"; Rat.GSM -> "BSIC" }) to id.physicalId?.toString(),
-                    (when (id.rat) { Rat.LTE -> "EARFCN"; Rat.NR -> "NR-ARFCN"; Rat.WCDMA -> "UARFCN"; Rat.GSM -> "ARFCN" }) to id.channel?.toString(),
-                    tr("Pasmo", "Band") to id.band?.let { "${it.shortName} · ${it.label} MHz" },
+                previous = previous,
+                rows = listOf(
+                    pciLabel to id.physicalId?.toString(),
+                    channelLabel to id.channel?.toString(),
+                    bandLabel to id.band?.let { "${it.shortName} · ${it.label} MHz" },
                     "DL" to id.band?.downlinkMhz?.let { "%.1f MHz".format(it) },
                     "UL" to id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
-                    tr("Szerokość", "Bandwidth") to id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000} MHz" else "%.1f MHz".format(it / 1000.0) },
+                    widthLabel to id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000} MHz" else "%.1f MHz".format(it / 1000.0) },
                     tr("Rola", "Role") to when (entry.lastRole) { CellRole.PRIMARY -> "PCell"; CellRole.SECONDARY -> "SCell / NR"; CellRole.NEIGHBOUR -> tr("sąsiednia", "neighbour") },
                 ),
             )
+        }
+
+        // What the network changed on this cell, newest first.
+        if (entry.changes.isNotEmpty()) {
+            DetailCard(Modifier.enterAnimation(3)) {
+                CardTitle(tr("Zmiany komórki", "Cell changes"))
+                val stamp = remember { SimpleDateFormat("d.MM HH:mm", Locale.getDefault()) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    entry.changes.asReversed().forEach { c ->
+                        val label = when (c.field) {
+                            CellChange.Field.PCI -> pciLabel
+                            CellChange.Field.AREA -> areaLabel
+                            CellChange.Field.CHANNEL -> channelLabel
+                            CellChange.Field.BAND -> bandLabel
+                            CellChange.Field.BANDWIDTH -> widthLabel
+                        }
+                        val fmt: (String) -> String = when (c.field) {
+                            CellChange.Field.BANDWIDTH -> ::mhz
+                            CellChange.Field.BAND -> { v -> "$v MHz" }
+                            else -> { v -> v }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stamp.format(Date(c.atMillis)), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted, modifier = Modifier.width(78.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium, color = Btmap.colors.muted, modifier = Modifier.width(84.dp))
+                            ChangedValue(fmt(c.old), fmt(c.new))
+                        }
+                    }
+                }
+            }
         }
 
         // Last measurement
@@ -256,7 +305,7 @@ private fun CardTitle(text: String) {
 }
 
 @Composable
-private fun KeyValues(rows: List<Pair<String, String?>>) {
+private fun KeyValues(rows: List<Pair<String, String?>>, previous: Map<String, String> = emptyMap()) {
     val shown = rows.filter { it.second != null }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.chunked(2).forEach { pair ->
@@ -264,12 +313,29 @@ private fun KeyValues(rows: List<Pair<String, String?>>) {
                 pair.forEach { (k, v) ->
                     Column(Modifier.weight(1f)) {
                         Text(k, style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted)
-                        Text(v!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        val old = previous[k]
+                        if (old != null && old != v) ChangedValue(old, v!!)
+                        else Text(v!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+    }
+}
+
+/** A value the network changed: the old one struck through in red, then the new one. */
+@Composable
+fun ChangedValue(old: String, new: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            old,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Btmap.colors.bad,
+            textDecoration = TextDecoration.LineThrough,
+        )
+        Text(" → ", style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
+        Text(new, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
     }
 }
 
