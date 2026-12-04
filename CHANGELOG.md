@@ -13,6 +13,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
   periodic save, so a short visit survives the app being stopped.
 
 ### Added
+- **Where a cell was caught** in its details from the log: a small map with the last place it was
+  seen, the place of the best reception and the station when it is known.
 - **Cell changes against the station database.** When the network reports a different TAC/LAC, PCI
   or channel for a cell than the station database (BTSearch, BTMap or your own .ntm) lists, the
   Live screen, the log and the cell details show the database value struck through in red next

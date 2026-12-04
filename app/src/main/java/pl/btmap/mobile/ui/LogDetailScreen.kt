@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,6 +179,9 @@ fun LogDetailScreen(
             )
         }
 
+        // Where it was caught
+        WhereCaughtCard(entry, station, Modifier.enterAnimation(4))
+
         // Last measurement
         DetailCard(Modifier.enterAnimation(4)) {
             CardTitle(tr("Ostatni pomiar", "Last measurement"))
@@ -211,14 +216,129 @@ fun LogDetailScreen(
             }
         }
 
-        // Where it was heard
-        entry.bestFix?.let { fix ->
-            DetailCard(Modifier.enterAnimation(6)) {
-                CardTitle(tr("Najlepszy odbiór w miejscu", "Best reception at"))
-                Text("%.5f°  %.5f°".format(Locale.ROOT, fix.lat, fix.lng), style = MaterialTheme.typography.bodyLarge)
-                fix.accuracyMeters?.let { Text(tr("dokładność ±${it.toInt()} m", "accuracy ±${it.toInt()} m"), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted) }
+    }
+}
+
+/**
+ * Where the cell was caught, on a small map: the last place (filled dot), the best reception
+ * (ring) and the station when it is known (triangle), framed to fit them all.
+ */
+@Composable
+private fun WhereCaughtCard(entry: LogEntry, station: Station?, modifier: Modifier) {
+    val last = entry.lastFix ?: entry.bestFix ?: return
+    val best = entry.bestFix
+    val colors = Btmap.colors
+    val context = LocalContext.current
+    val clock = remember { SimpleDateFormat("d.MM HH:mm", Locale.getDefault()) }
+    val accent = colors.accent.toArgb()
+    val good = colors.good.toArgb()
+    val bad = colors.bad.toArgb()
+    DetailCard(modifier) {
+        CardTitle(tr("Gdzie złapano", "Where it was caught"))
+        val map = remember {
+            createMap(context, colors.isDark).apply {
+                setMultiTouchControls(false)
+                // The page scrolls; the map only shows the places.
+                setOnTouchListener { _, _ -> true }
             }
         }
+        DisposableEffect(map) {
+            map.onResume()
+            onDispose { map.onPause(); map.onDetach() }
+        }
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { map },
+            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(16.dp)),
+            update = { view ->
+                val density = view.resources.displayMetrics.density
+                val points = listOfNotNull(
+                    org.osmdroid.util.GeoPoint(last.lat, last.lng),
+                    best?.let { org.osmdroid.util.GeoPoint(it.lat, it.lng) },
+                    station?.let { org.osmdroid.util.GeoPoint(it.lat, it.lng) },
+                )
+                view.overlays.removeAll { it is CaughtOverlay }
+                view.overlays.add(CaughtOverlay(last, best, station, density, accent, good, bad))
+                view.post {
+                    if (points.size == 1 || points.distinct().size == 1) {
+                        view.controller.setZoom(16.0)
+                        view.controller.setCenter(points.first())
+                    } else {
+                        view.zoomToBoundingBox(org.osmdroid.util.BoundingBox.fromGeoPointsSafe(points).increaseByScale(1.6f), false)
+                        if (view.zoomLevelDouble > 17.0) view.controller.setZoom(17.0)
+                    }
+                }
+                view.invalidate()
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        Legend(colors.accent, tr("ostatnio tutaj · ${clock.format(Date(entry.lastSeenMillis))}", "last here · ${clock.format(Date(entry.lastSeenMillis))}"))
+        if (best != null) Legend(colors.good, tr("najlepszy odbiór${entry.bestDbm?.let { " · $it dBm" } ?: ""}", "best reception${entry.bestDbm?.let { " · $it dBm" } ?: ""}"), ring = true)
+        if (station != null) Legend(colors.bad, tr("stacja · ${station.address}", "station · ${station.address}"), triangle = true)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "%.5f°  %.5f°".format(Locale.ROOT, last.lat, last.lng) + (last.accuracyMeters?.let { tr(" · ±${it.toInt()} m", " · ±${it.toInt()} m") } ?: ""),
+            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun Legend(color: Color, text: String, ring: Boolean = false, triangle: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+        Canvas(Modifier.width(12.dp).height(12.dp)) {
+            when {
+                triangle -> drawPath(Path().apply {
+                    moveTo(size.width / 2, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
+                }, color)
+                ring -> drawCircle(color, radius = size.minDimension / 2 - 1.5.dp.toPx(), style = Stroke(2.5.dp.toPx()))
+                else -> drawCircle(color, radius = size.minDimension / 2)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted, maxLines = 1)
+    }
+}
+
+/** Draws the last place, the best reception and the station, with a line from the phone to the station. */
+private class CaughtOverlay(
+    private val last: pl.btmap.core.location.GeoFix,
+    private val best: pl.btmap.core.location.GeoFix?,
+    private val station: Station?,
+    private val density: Float,
+    private val accent: Int,
+    private val good: Int,
+    private val bad: Int,
+) : org.osmdroid.views.overlay.Overlay() {
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL }
+    private val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
+    private val p = android.graphics.Point()
+
+    override fun draw(canvas: android.graphics.Canvas, mapView: org.osmdroid.views.MapView, shadow: Boolean) {
+        if (shadow) return
+        val proj = mapView.projection
+        fun at(lat: Double, lng: Double): android.graphics.PointF {
+            proj.toPixels(org.osmdroid.util.GeoPoint(lat, lng), p)
+            return android.graphics.PointF(p.x.toFloat(), p.y.toFloat())
+        }
+        val lastP = at(last.lat, last.lng)
+        station?.let {
+            val s = at(it.lat, it.lng)
+            stroke.color = bad; stroke.strokeWidth = 2f * density
+            stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
+            canvas.drawLine(lastP.x, lastP.y, s.x, s.y, stroke)
+            stroke.pathEffect = null
+            val h = 9f * density
+            val tri = android.graphics.Path().apply { moveTo(s.x, s.y - h); lineTo(s.x + h, s.y + h * 0.8f); lineTo(s.x - h, s.y + h * 0.8f); close() }
+            fill.color = bad; canvas.drawPath(tri, fill)
+            stroke.color = android.graphics.Color.WHITE; stroke.strokeWidth = 1.5f * density; canvas.drawPath(tri, stroke)
+        }
+        best?.let {
+            val b = at(it.lat, it.lng)
+            stroke.color = good; stroke.strokeWidth = 3f * density
+            canvas.drawCircle(b.x, b.y, 10f * density, stroke)
+        }
+        fill.color = android.graphics.Color.WHITE; canvas.drawCircle(lastP.x, lastP.y, 8f * density, fill)
+        fill.color = accent; canvas.drawCircle(lastP.x, lastP.y, 6f * density, fill)
     }
 }
 

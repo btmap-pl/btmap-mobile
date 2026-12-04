@@ -694,7 +694,7 @@ private fun SiteCard(site: StationDb.MapSite, state: LiveState, stationUrl: (pl.
 
 private const val MIN_STATION_ZOOM = 11.0
 
-private fun createMap(context: Context, dark: Boolean): MapView {
+internal fun createMap(context: Context, dark: Boolean): MapView {
     Configuration.getInstance().apply {
         userAgentValue = context.packageName
         osmdroidBasePath = java.io.File(context.cacheDir, "osmdroid")
