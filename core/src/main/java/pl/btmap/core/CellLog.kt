@@ -76,28 +76,39 @@ class CellLog(
         }
     }
 
-    fun record(snapshot: NetworkSnapshot, fix: GeoFix?) {
+    /** Records the connected cells; returns true when a cell was logged for the first time. */
+    fun record(snapshot: NetworkSnapshot, fix: GeoFix?): Boolean {
         val now = snapshot.timestampMillis
         val seen = snapshot.sims.flatMap { sim ->
             val simPlmn = sim.registeredPlmn ?: sim.simPlmn
             val serving = sim.cells.filter(Cell::isServing)
-            // CA secondaries matched from the bandwidth list are connected too, though the modem does not list them.
+            // CA secondaries and the NR leg are connected too, though the modem may not list them as cells:
+            // those matched to a known cell id, and those the modem reports only by channel + PCI
+            // (PhysicalChannelConfig). The latter are logged by SIM + channel + PCI.
             val inferred = sim.carriers
-                .filter { !it.isPrimary && it.cell == null && it.identity?.cid != null }
-                .filter { c -> serving.none { it.identity.cid == c.identity!!.cid } }
-                .map { c ->
-                    Cell(
-                        identity = c.identity!!.copy(bandwidthKhz = c.bandwidthKhz ?: c.identity.bandwidthKhz),
-                        signal = CellSignal(),
-                        role = CellRole.SECONDARY,
-                        taDistanceMeters = null,
-                        timestampNanos = 0,
-                    )
+                .filter { !it.isPrimary && it.cell == null }
+                .mapNotNull { c ->
+                    val id = c.identity?.takeIf { it.cid != null }
+                        ?: if (c.channel != null && c.physicalId != null) CellIdentity(
+                            rat = c.rat, plmn = null, cid = null, nodeId = null, localCellId = null, areaCode = null,
+                            physicalId = c.physicalId, channel = c.channel, band = c.band,
+                        ) else null
+                    id?.copy(bandwidthKhz = c.bandwidthKhz ?: id.bandwidthKhz, band = id.band ?: c.band)
+                }
+                .filter { id ->
+                    serving.none { s ->
+                        if (id.cid != null) s.identity.cid == id.cid
+                        else s.identity.rat == id.rat && s.identity.channel == id.channel && s.identity.physicalId == id.physicalId
+                    }
+                }
+                .map { id ->
+                    Cell(identity = id, signal = CellSignal(), role = CellRole.SECONDARY, taDistanceMeters = null, timestampNanos = 0)
                 }
             (serving + inferred).map { Triple(sim.slotIndex, simPlmn, it) }
         }.filter { (_, _, c) -> c.identity.cid != null || (c.identity.channel != null && c.identity.physicalId != null) }
-        if (seen.isEmpty()) return
+        if (seen.isEmpty()) return false
 
+        var added = false
         _entries.update { current ->
             val byKey = current.associateByTo(LinkedHashMap()) { it.key }
             for ((slot, simPlmn, cell) in seen) {
@@ -107,6 +118,7 @@ class CellLog(
                 val serving = cell.role != CellRole.NEIGHBOUR
                 val prev = byKey[key]
                 byKey[key] = if (prev == null) {
+                    added = true
                     LogEntry(
                         key = key, slotIndex = slot, simPlmn = simPlmn, identity = id,
                         firstSeenMillis = now, lastSeenMillis = now, bestDbm = dbm, bestFix = fix, samples = 1,
@@ -135,6 +147,7 @@ class CellLog(
             if (sorted.size > maxEntries) sorted.take(maxEntries) else sorted
         }
         dirty = true
+        return added
     }
 
     private fun CellIdentity.mergedWith(old: CellIdentity) = copy(

@@ -6,6 +6,12 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Aggregated cells missing from the log.** An SCell or NR leg the modem reports only by channel
+  and PCI (no cell id) was shown on the Live screen but never logged; it is now logged by SIM,
+  channel and PCI. A cell seen for the first time is also saved right away instead of at the next
+  periodic save, so a short visit survives the app being stopped.
+
 ### Added
 - **Cell changes against the station database.** When the network reports a different TAC/LAC, PCI
   or channel for a cell than the station database (BTSearch, BTMap or your own .ntm) lists, the

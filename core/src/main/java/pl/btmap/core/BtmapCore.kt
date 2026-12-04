@@ -236,7 +236,8 @@ class BtmapCore(
                     // Every snapshot, not just the throttled samples: no change may slip through.
                     events.record(snap, _state.value.fix)
                     if (shouldSample(snap)) {
-                        log.record(snap, _state.value.fix)
+                        // A cell seen for the first time is saved at once, so a short visit survives the app being stopped.
+                        if (log.record(snap, _state.value.fix)) scope.launch(Dispatchers.IO) { runCatching { log.flush() } }
                         resolveStations(snap)
                         resolveNeighbours(snap)
                         if (coverageEnabled) coverage.record(_state.value)

@@ -29,17 +29,36 @@ class CellLogTest {
         timestampNanos = 0,
     )
 
-    private fun snapshot(at: Long, vararg cells: Cell) = NetworkSnapshot(
+    private fun snapshot(at: Long, vararg cells: Cell) = snapshotWith(at, emptyList(), *cells)
+
+    private fun snapshotWith(at: Long, carriers: List<pl.btmap.core.model.Carrier>, vararg cells: Cell) = NetworkSnapshot(
         listOf(
             SimState(
                 subscriptionId = 1, slotIndex = 0, simName = "Plus", simPlmn = plus, registeredPlmn = plus,
                 operator = null, networkOperatorName = "Plus", mode = NetworkMode.LTE, isRoaming = false,
-                isDataSim = true, cells = cells.toList(), carrierBandwidthsKhz = emptyList(), carriers = emptyList(),
+                isDataSim = true, cells = cells.toList(), carrierBandwidthsKhz = emptyList(), carriers = carriers,
                 updatedAtMillis = at,
             ),
         ),
         at,
     )
+
+    @Test
+    fun `an aggregated cell known only by channel and pci is logged`() {
+        val log = CellLog()
+        val pcell = cell(364, 1355, 15087L * 256 + 2, CellRole.PRIMARY, -100)
+        val scell = pl.btmap.core.model.Carrier(
+            rat = Rat.LTE, isPrimary = false, band = null, channel = 2850, physicalId = 124, bandwidthKhz = 20_000,
+            source = pl.btmap.core.model.CarrierSource.REPORTED, cell = null,
+        )
+        log.record(snapshotWith(1_000, listOf(scell), pcell), null)
+        val e = log.entries.value.single { it.identity.channel == 2850 }
+        assertEquals(124, e.identity.physicalId)
+        assertEquals(CellRole.SECONDARY, e.lastRole)
+        // Seen again: the same entry, not a new one.
+        log.record(snapshotWith(2_000, listOf(scell), pcell), null)
+        assertEquals(2, log.entries.value.size)
+    }
 
     @Test
     fun `logs only cells the phone is connected to`() {
