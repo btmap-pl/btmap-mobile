@@ -4,7 +4,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.18] - 2026-12-05
 
 ### Fixed
 - **Aggregated cells missing from the log.** An SCell or NR leg the modem reports only by channel
@@ -265,6 +265,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.18]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.18
 [0.1.0-beta.17]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.17
 [0.1.0-beta.16]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.16
 [0.1.0-beta.15]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.15
