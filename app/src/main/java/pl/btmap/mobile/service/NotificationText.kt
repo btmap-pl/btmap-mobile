@@ -39,11 +39,24 @@ object NotificationText {
         val carriers = state.carriersOf(sim)
         if (carriers.isEmpty()) return sim.primary?.identity?.band?.label ?: "?"
         val primaryRat = carriers.first().rat
-        return carriers.joinToString(" + ") { label(it, primaryRat) }
+        // Carriers whose band is not known yet are left out ("1800 + ? + ?" says nothing);
+        // an NSA leg still shows as "5G".
+        return carriers.mapNotNull { label(it, primaryRat) }.joinToString(" + ").ifEmpty { "?" }
     }
 
-    private fun label(c: Carrier, primaryRat: Rat) =
-        (if (c.rat == Rat.NR && primaryRat != Rat.NR) "5G " else "") + (c.band?.label ?: "?")
+    private fun label(c: Carrier, primaryRat: Rat): String? {
+        val nsa = c.rat == Rat.NR && primaryRat != Rat.NR
+        val band = c.band?.label ?: return if (nsa) "5G" else null
+        return (if (nsa) "5G " else "") + band
+    }
+
+    /** "eNB 141981:22", "gNB …", "RNC 1154:50875", "CI 43278". */
+    private fun nodeText(rat: Rat, label: String) = when (rat) {
+        Rat.NR -> "gNB $label"
+        Rat.LTE -> "eNB $label"
+        Rat.WCDMA -> "RNC $label"
+        Rat.GSM -> "CI $label"
+    }
 
     private fun details(state: LiveState, sim: SimState, settings: Settings): String {
         val primary = sim.primary ?: return ""
@@ -52,7 +65,7 @@ object NotificationText {
         val parts = mutableListOf<String>()
         if (settings.notificationSignal) dbm?.let { parts += "≈$it dBm" }
         if (!settings.notificationStation) {
-            primary.identity.nodeLabel?.let { parts += (if (primary.rat == Rat.NR) "gNB " else "eNB ") + it }
+            primary.identity.nodeLabel?.let { parts += nodeText(primary.rat, it) }
         } else if (station != null) {
             parts += station.address
             state.fix?.let { f ->
@@ -61,7 +74,7 @@ object NotificationText {
                 parts += if (m >= 1000) "%.1f km".format(m / 1000.0) else "${(m / 50) * 50} m"
             }
         } else {
-            primary.identity.nodeLabel?.let { parts += (if (primary.rat == Rat.NR) "gNB " else "eNB ") + it }
+            primary.identity.nodeLabel?.let { parts += nodeText(primary.rat, it) }
         }
         return parts.joinToString(" · ")
     }

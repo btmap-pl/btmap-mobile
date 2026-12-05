@@ -163,7 +163,7 @@ class MonitorService : Service() {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setColor(0xFF176F5B.toInt())
-            .addAction(0, "Zatrzymaj", stop)
+            .addAction(0, tr("Zatrzymaj", "Stop"), stop)
         if (content.lines.size > 1) {
             builder.setStyle(
                 NotificationCompat.InboxStyle().also { style -> content.lines.forEach(style::addLine) },

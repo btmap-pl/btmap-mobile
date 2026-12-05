@@ -11,6 +11,16 @@ All notable changes to BTMap Mobile are documented here. The format follows
   and PCI (no cell id) was shown on the Live screen but never logged; it is now logged by SIM,
   channel and PCI. A cell seen for the first time is also saved right away instead of at the next
   periodic save, so a short visit survives the app being stopped.
+- **"0:0" as an aggregated cell.** Some modems report a cell id of 0 for an SCell they do not
+  identify; it is now treated as unknown instead of a station "0:0".
+- **2G screen labels.** A GSM cell no longer shows its CI twice under "RNC:CID", 2G neighbours
+  and carriers show BSIC (3G: PSC) instead of "PCI", and the band reads "GSM900" instead of
+  "GSM900 · 900".
+- **Squeezed carrier tile.** A carrier still waiting for a measurement no longer squeezes its cell
+  name down to a few letters.
+- **Notification.** The *Stop* button follows the app language, bands that are not known yet are
+  left out instead of shown as "?" (an NSA leg still reads "5G"), and 2G/3G cells are labelled
+  CI/RNC instead of eNB.
 
 ### Added
 - **Where a cell was caught** in its details from the log: a small map with the last place it was

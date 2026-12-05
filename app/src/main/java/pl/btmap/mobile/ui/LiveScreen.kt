@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -434,14 +435,15 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
         changed.channel?.let { put(channelLabel(id.rat), it) }
     }
     val rows = listOfNotNull(
-        (if (id.rat == Rat.NR) "gNB:CID" else if (id.rat == Rat.LTE) "eNB:CID" else "RNC:CID") to id.nodeLabel,
+        // GSM has no node: its CI is the next row, so the node row would only repeat it.
+        (if (id.rat == Rat.NR) "gNB:CID" else if (id.rat == Rat.LTE) "eNB:CID" else "RNC:CID") to id.nodeLabel?.takeIf { id.nodeId != null },
         (if (id.rat == Rat.NR) "NCI" else "CI") to id.cid?.toString(),
         areaLabel to id.areaCode?.toString(),
         physicalLabel(id.rat) to id.physicalId?.toString(),
         channelLabel(id.rat) to id.channel?.toString(),
         "DL" to id.band?.downlinkMhz?.let { "%.1f MHz".format(it) },
         "UL" to id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
-        tr("Pasmo", "Band") to id.band?.let { "${it.shortName} · ${it.label}" },
+        tr("Pasmo", "Band") to id.band?.let { if (it.label in it.shortName) it.shortName else "${it.shortName} · ${it.label}" },
         "BW" to (bandwidth ?: id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) })?.let { "$it MHz" },
     ).filter { it.second != null }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -625,17 +627,19 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
                     },
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                     color = if (id?.nodeLabel == null) Btmap.colors.muted else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 listOfNotNull(
-                    carrier.physicalId?.let { "PCI $it" },
+                    carrier.physicalId?.let { "${physicalLabel(rat)} $it" },
                     carrier.channel?.let { "${channelLabel(rat)} $it" },
                 ).joinToString("  ·  ").ifEmpty { " " },
                 style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
             )
         }
-        Column(horizontalAlignment = Alignment.End) {
+        // Bounded, so "waiting for measurement" wraps here instead of squeezing the cell name to a few letters.
+        Column(Modifier.padding(start = 8.dp).widthIn(max = 88.dp), horizontalAlignment = Alignment.End) {
             AnimatedNumber(dbm, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), q.color())
             if (dbm != null) {
                 MiniBars(powerFraction(dbm), q.color())
@@ -643,7 +647,10 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
                     Text(tr("${it / 1000} s temu", "${it / 1000} s ago"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint)
                 }
             } else {
-                Text(tr("czekam na pomiar", "waiting for measurement"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint)
+                Text(
+                    tr("czekam na pomiar", "waiting for measurement"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                )
             }
         }
     }
@@ -659,7 +666,7 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     ListRow(
         badge = (if (id.rat == Rat.NR) "5G " else if (id.rat != Rat.LTE) id.rat.generation + " " else "") + (id.band?.label ?: "?"),
         badgeStyle = PillStyle.OUTLINED,
-        title = listOfNotNull(id.physicalId?.let { "PCI $it" }, nodeLabel).joinToString("  "),
+        title = listOfNotNull(id.physicalId?.let { "${physicalLabel(id.rat)} $it" }, nodeLabel).joinToString("  "),
         subtitle = state.stationOf(cell)?.address ?: match?.station?.address,
         channel = id.channel,
         dbm = dbm,

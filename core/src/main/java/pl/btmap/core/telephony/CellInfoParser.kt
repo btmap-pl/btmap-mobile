@@ -53,7 +53,8 @@ internal object CellInfoParser {
     private fun lte(info: CellInfoLte): Cell {
         val id = info.cellIdentity
         val s = info.cellSignalStrength
-        val eci = id.ci.orNullBelow(268_435_455)?.toLong()
+        // A cell id of 0 is what several modems put in for an SCell they do not identify: unknown, not "0:0".
+        val eci = id.ci.orNullBelow(268_435_455)?.takeIf { it > 0 }?.toLong()
         val split = eci?.let(CellMath::splitEci)
         val earfcn = id.earfcn.orNull()
         val reportedBands = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) id.bands else null
@@ -91,7 +92,7 @@ internal object CellInfoParser {
         val id = info.cellIdentity as CellIdentityNr
         val s = info.cellSignalStrength as CellSignalStrengthNr
         // 2^28-1 is a further "unknown" value some modems use (shows as gNB 65535:4095).
-        val nci = id.nci.orNullBelow(68_719_476_735L)?.takeIf { it != 268_435_455L }
+        val nci = id.nci.orNullBelow(68_719_476_735L)?.takeIf { it > 0 && it != 268_435_455L }
         val split = nci?.let(CellMath::splitNci)
         val arfcn = id.nrarfcn.orNull()
         val reportedBands = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) id.bands else null
@@ -130,7 +131,7 @@ internal object CellInfoParser {
     private fun wcdma(info: CellInfoWcdma): Cell {
         val id = info.cellIdentity
         val s = info.cellSignalStrength
-        val ci = id.cid.orNullBelow(268_435_455)?.toLong()
+        val ci = id.cid.orNullBelow(268_435_455)?.takeIf { it > 0 }?.toLong()
         val split = ci?.let(CellMath::splitUmtsCi)
         val uarfcn = id.uarfcn.orNull()
         return Cell(
@@ -166,7 +167,7 @@ internal object CellInfoParser {
             identity = CellIdentity(
                 rat = Rat.GSM,
                 plmn = Plmn.of(id.mccString, id.mncString),
-                cid = id.cid.orNullBelow(65_535)?.toLong(),
+                cid = id.cid.orNullBelow(65_535)?.takeIf { it > 0 }?.toLong(),
                 nodeId = null,
                 localCellId = null,
                 areaCode = id.lac.orNullBelow(65_535),
