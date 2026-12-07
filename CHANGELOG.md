@@ -12,6 +12,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
   every position fix (not only cell reports), and with the screen off GPS runs at a route pace
   (every 5 s once the phone has moved 20 m). Settings → Measurements → *Route with the screen off*
   turns this off to save battery.
+- **A route that never ended.** A trip ended only after ten minutes without any point, which GPS
+  drift and cells switching at home never allowed. Staying within 150 m for ten minutes now ends
+  the trip where the stop began; the points of the stop belong to no trip, and the next trip starts
+  there. Trips shorter than 200 m (GPS drift, not a ride) are no longer listed.
 - **5G SA and NSA told apart reliably.** SA or NSA is now decided by the technology the phone is
   registered on for data, not by CellInfo alone. Phones that mark the NSA leg as a registered cell
   (Xiaomi) no longer show "PCell 1800 → 5G 2600" every few seconds, log the leg as a primary cell

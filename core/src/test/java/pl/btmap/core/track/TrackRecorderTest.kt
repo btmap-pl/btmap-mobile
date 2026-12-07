@@ -17,7 +17,7 @@ class TrackRecorderTest {
         assertEquals(false, r.add(p(2_000, 52.00005, "LTE:1:1:1")))
         // Another cell right away: recorded and reported as a change.
         assertEquals(true, r.add(p(3_000, 52.00006, "LTE:2:7:1")))
-        val trip = r.trips().single()
+        val trip = r.trips(minMeters = 0.0).single()
         assertEquals(2, trip.size)
         assertEquals(1, TrackRecorder.cellChanges(trip))
     }
@@ -27,7 +27,7 @@ class TrackRecorderTest {
         val file = java.io.File.createTempFile("track", ".json").apply { delete(); deleteOnExit() }
         val r = TrackRecorder(file)
         val minute = 60_000L
-        r.add(p(0, 52.0, "a")); r.add(p(minute, 52.001, "a")); r.add(p(30 * minute, 52.1, "b")); r.add(p(31 * minute, 52.101, "c"))
+        r.add(p(0, 52.0, "a")); r.add(p(minute, 52.003, "a")); r.add(p(30 * minute, 52.1, "b")); r.add(p(31 * minute, 52.103, "c"))
         r.flush()
         val loaded = TrackRecorder(file)
         assertEquals(2, loaded.trips().size)
@@ -45,6 +45,29 @@ class TrackRecorderTest {
         assertEquals(2, trips.size) // the lone last point is not a trip
         assertEquals(3, trips[0].size)
         assertEquals(2, trips[1].size)
+    }
+
+    @Test
+    fun `staying in one place ends the trip even while points keep coming`() {
+        val minute = 60_000L
+        // Drive (~220 m per minute), then 30 minutes at home with GPS drifting ~40 m, then drive on.
+        val drive = (0..5).map { p(it * minute, 52.0 + it * 0.002) }
+        val home = (6..35).map { p(it * minute, 52.0105 + (if (it % 2 == 0) 0.0003 else -0.0003), cell = if (it % 3 == 0) "900" else "1800") }
+        val again = (36..40).map { p(it * minute, 52.0105 + (it - 35) * 0.002) }
+        val trips = TrackRecorder.split(drive + home + again)
+        assertEquals(2, trips.size)
+        // The first trip ends where the stop began, without the drifting points of the stop.
+        assertEquals(5 * minute, trips[0].last().timeMillis)
+        // The next trip starts from that place when the phone leaves.
+        assertEquals(5 * minute, trips[1].first().timeMillis)
+        assertEquals(36 * minute, trips[1][1].timeMillis)
+    }
+
+    @Test
+    fun `a short stop does not end the trip`() {
+        val minute = 60_000L
+        val points = listOf(p(0, 52.0), p(minute, 52.002), p(4 * minute, 52.0021), p(8 * minute, 52.0022), p(9 * minute, 52.005))
+        assertEquals(1, TrackRecorder.split(points).size)
     }
 
     @Test

@@ -27,7 +27,7 @@ data class TrackPoint(
  * The routes the phone travelled, with the signal along the way, kept on the phone only. A point
  * is added after moving [MIN_STEP_M] (or a minute standing), and at once whenever the data SIM's
  * serving cell changes, so every handover is on the route where it happened. A pause longer than
- * [TRIP_GAP_MS] starts a new trip.
+ * [TRIP_GAP_MS], or staying in one place that long, ends a trip (see [split]).
  */
 class TrackRecorder(private val file: File) {
     private val lock = Any()
@@ -94,8 +94,9 @@ class TrackRecorder(private val file: File) {
         _version.value++
     }
 
-    /** Trips, oldest first; a trip is a run of points without a long pause. */
-    fun trips(): List<List<TrackPoint>> = synchronized(lock) { split(points.toList()) }
+    /** Trips, oldest first (see [split]); shorter than [minMeters] are left out (a few points of GPS drift at home). */
+    fun trips(minMeters: Double = MIN_TRIP_M): List<List<TrackPoint>> =
+        synchronized(lock) { split(points.toList()) }.filter { lengthMeters(it) >= minMeters }
 
     fun clear() {
         synchronized(lock) {
@@ -146,16 +147,51 @@ class TrackRecorder(private val file: File) {
         const val MIN_STEP_M = 25.0
         const val STILL_INTERVAL_MS = 60_000L
         const val TRIP_GAP_MS = 10 * 60_000L
+        /** Staying within this radius for [TRIP_GAP_MS] ends a trip (GPS drift indoors stays inside it). */
+        const val STOP_RADIUS_M = 150.0
+        /** Shorter trips are not listed: they are GPS drift, not a ride. */
+        const val MIN_TRIP_M = 200.0
         const val MAX_ACCURACY_M = 50f
         const val MAX_FIX_AGE_MS = 20_000L
         const val MAX_POINTS = 60_000
 
+        /**
+         * Trips from the recorded points. A trip ends after a pause of [TRIP_GAP_MS] without points,
+         * or when the phone stays within [STOP_RADIUS_M] for [TRIP_GAP_MS] (parked at home, GPS
+         * drifting and cells switching still add points): it then ends where the stop began, the
+         * points of the stop belong to no trip, and the next trip starts there once the phone leaves.
+         */
         fun split(points: List<TrackPoint>): List<List<TrackPoint>> {
             val trips = mutableListOf<MutableList<TrackPoint>>()
+            var last: TrackPoint? = null
+            var stay: TrackPoint? = null // first point of the current stay
+            var stayIndex = 0
+            var stopped = false
             for (p in points) {
                 val current = trips.lastOrNull()
-                if (current == null || p.timeMillis - current.last().timeMillis > TRIP_GAP_MS) trips += mutableListOf(p)
-                else current += p
+                val previous = last
+                last = p
+                if (current == null || previous == null || p.timeMillis - previous.timeMillis > TRIP_GAP_MS) {
+                    trips += mutableListOf(p)
+                    stay = p; stayIndex = 0; stopped = false
+                    continue
+                }
+                val anchor = stay!!
+                if (Geo.distanceMeters(anchor.lat, anchor.lng, p.lat, p.lng) <= STOP_RADIUS_M) {
+                    if (stopped) continue
+                    if (p.timeMillis - anchor.timeMillis >= TRIP_GAP_MS) {
+                        current.subList(stayIndex + 1, current.size).clear()
+                        stopped = true
+                    } else {
+                        current += p
+                    }
+                } else if (stopped) {
+                    trips += mutableListOf(anchor, p)
+                    stay = p; stayIndex = 1; stopped = false
+                } else {
+                    current += p
+                    stay = p; stayIndex = current.size - 1
+                }
             }
             return trips.filter { it.size >= 2 }
         }
