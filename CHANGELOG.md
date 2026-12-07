@@ -4,6 +4,20 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Routes with gaps.** With the screen off the app used no GPS of its own and dropped the
+  inexact network positions, so a drive could have no points for kilometres. The route now follows
+  every position fix (not only cell reports), and with the screen off GPS runs at a route pace
+  (every 5 s once the phone has moved 20 m). Settings → Measurements → *Route with the screen off*
+  turns this off to save battery.
+- **5G SA and NSA told apart reliably.** SA or NSA is now decided by the technology the phone is
+  registered on for data, not by CellInfo alone. Phones that mark the NSA leg as a registered cell
+  (Xiaomi) no longer show "PCell 1800 → 5G 2600" every few seconds, log the leg as a primary cell
+  or call LTE "5G SA". On 5G SA the NR cell is the serving cell on the Live screen, in the log and
+  on the route, and LTE cells are listed as neighbours.
+
 ## [0.1.0-beta.18] - 2026-12-05
 
 ### Fixed

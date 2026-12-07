@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
+import android.location.LocationManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -241,23 +243,26 @@ class BtmapCore(
                         resolveStations(snap)
                         resolveNeighbours(snap)
                         if (coverageEnabled) coverage.record(_state.value)
-                        // A new serving cell is saved to disk at once, with the route point where it happened.
-                        if (track.record(_state.value)) {
-                            scope.launch(Dispatchers.IO) {
-                                runCatching { track.flush() }
-                                runCatching { log.flush() }
-                                runCatching { events.flush() }
-                            }
-                        }
+                        recordTrack()
                         _samples.tryEmit(_state.value)
                     }
                 }
             },
             scope.launch {
-                _mode.flatMapLatest { m ->
-                    location.fixes(m.locationProviders, m.locationIntervalMs, m.locationMinDistanceM)
-                        .catch { /* No location permission or providers off: keep cells running. */ }
-                }.collect { fix -> _state.update { it.copy(fix = fix) } }
+                combine(_mode, routeGps) { m, gps -> m to gps }.flatMapLatest { (m, gps) ->
+                    // Screen off: GPS at a route pace when routes are recorded, else no GPS of our own.
+                    val route = gps && m == PowerMode.IDLE
+                    location.fixes(
+                        if (route) ROUTE_PROVIDERS else m.locationProviders,
+                        if (route) ROUTE_INTERVAL_MS else m.locationIntervalMs,
+                        if (route) ROUTE_MIN_DISTANCE_M else m.locationMinDistanceM,
+                    ).catch { /* No location permission or providers off: keep cells running. */ }
+                }.collect { fix ->
+                    _state.update { it.copy(fix = fix) }
+                    // The route follows the position, not only cell reports: with the screen off
+                    // the modem may stay quiet for minutes while the phone moves.
+                    recordTrack()
+                }
             },
             scope.launch(Dispatchers.IO) {
                 // Same pace as the cell refresh; checks the permission each time so a grant over
@@ -278,6 +283,24 @@ class BtmapCore(
                 }
             },
         )
+    }
+
+    /** Adds a route point if due; a new serving cell is saved to disk at once, with the point where it happened. */
+    private fun recordTrack() {
+        if (track.record(_state.value)) {
+            scope.launch(Dispatchers.IO) {
+                runCatching { track.flush() }
+                runCatching { log.flush() }
+                runCatching { events.flush() }
+            }
+        }
+    }
+
+    private val routeGps = MutableStateFlow(true)
+
+    /** Whether the route is recorded with GPS while the screen is off (costs some battery). */
+    fun setRouteGps(on: Boolean) {
+        routeGps.value = on
     }
 
     private val _samples = MutableSharedFlow<LiveState>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -371,6 +394,11 @@ class BtmapCore(
 
     private companion object {
         const val RETRY_AFTER_MS = 30_000L
+
+        /** Route with the screen off: GPS every 5 s once the phone has moved 20 m; network as a fallback. */
+        val ROUTE_PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        const val ROUTE_INTERVAL_MS = 5_000L
+        const val ROUTE_MIN_DISTANCE_M = 20f
     }
 }
 

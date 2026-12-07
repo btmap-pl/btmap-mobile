@@ -4,8 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.telephony.AccessNetworkConstants
 import android.telephony.CellInfo
 import android.telephony.CellSignalStrengthNr
+import android.telephony.NetworkRegistrationInfo
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionInfo
@@ -200,9 +202,16 @@ class CellMonitor(
 
         val bandwidths = inputs.service?.cellBandwidths?.filter { it > 0 }.orEmpty()
         val plmn = registeredPlmn ?: simPlmn
+        val dataRat = inputs.service?.let(::dataRat)
         // ServiceState's first bandwidth is the PCell's. While it is empty (RRC transitions), use the
         // bandwidth learned for this cell; CellIdentity's own value is often bogus.
-        val parsed = inputs.cellInfo.mapNotNull(CellInfoParser::parse).map { cell ->
+        // Roles fixed by the data registration first, so an NSA leg is never learned or shown as the PCell.
+        val reported = inputs.cellInfo.mapNotNull(CellInfoParser::parse)
+        val now = System.currentTimeMillis()
+        if (dataRat != null) reported.firstOrNull { it.role == CellRole.PRIMARY && it.rat == dataRat }
+            ?.let { lastAnchor[sub.simSlotIndex] = it to now }
+        val anchor = lastAnchor[sub.simSlotIndex]?.takeIf { now - it.second <= ANCHOR_HOLD_MS }?.first
+        val parsed = ServingRat.correct(reported, dataRat, anchor).map { cell ->
             if (cell.role != CellRole.PRIMARY) return@map cell
             val cell = withRegistrySignal(cell, inputs.signal)
             val id = cell.identity
@@ -215,7 +224,7 @@ class CellMonitor(
             dictionary.learn(plmn, it, trustedBandwidth = it.role == CellRole.PRIMARY && bandwidths.isNotEmpty())
         }
         val enriched = parsed.map { if (it.isServing) it else dictionary.enrich(plmn, it) }
-        val cells = withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn)
+        val cells = (if (dataRat == Rat.NR) enriched else withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn))
             .sortedWith(compareBy<Cell>({ it.role.ordinal }, { -(it.signal.mainDbm ?: -200) }))
 
         val modem = physicalChannels()?.get(sub.simSlotIndex)
@@ -223,7 +232,7 @@ class CellMonitor(
         val carriers = CarrierResolver.resolve(cells, bandwidths, plmn, dictionary, modem)
             .map { withRecentSignal(sub.simSlotIndex, it) }
         val hasNrLeg = cells.any { it.rat == Rat.NR && it.role != CellRole.NEIGHBOUR }
-        val announced = networkMode(cells, inputs.display, bandwidths)
+        val announced = networkMode(cells, inputs.display, bandwidths, dataRat)
         // Android reports NR_NSA as soon as the anchor advertises EN-DC; only call it 5G with a live NR leg.
         val nrAvailable = !hasNrLeg && (announced == NetworkMode.NR_NSA || announced == NetworkMode.NR_NSA_MMWAVE)
         val mode = if (nrAvailable) (if (bandwidths.size > 1) NetworkMode.LTE_CA else NetworkMode.LTE) else announced
@@ -278,6 +287,9 @@ class CellMonitor(
             else -> cell
         }
     }
+
+    /** Last serving cell per SIM on the data technology, to stand in while CellInfo lists only the NR leg. */
+    private val lastAnchor = java.util.concurrent.ConcurrentHashMap<Int, Pair<Cell, Long>>()
 
     /** Last measurement per SIM and physical cell (RAT, channel, PCI), with its time. */
     private val recent = java.util.concurrent.ConcurrentHashMap<String, Pair<CellSignal, Long>>()
@@ -351,26 +363,37 @@ class CellMonitor(
         return cells.filterNot { it === neighbour } + leg
     }
 
-    private fun networkMode(cells: List<Cell>, display: TelephonyDisplayInfo?, bandwidths: List<Int>): NetworkMode {
-        val primary = cells.firstOrNull { it.role == CellRole.PRIMARY }
-        when (display?.overrideNetworkType) {
-            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA -> return NetworkMode.NR_NSA
-            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED ->
-                return if (primary?.rat == Rat.NR) NetworkMode.NR_SA else NetworkMode.NR_NSA_MMWAVE
-        }
-        return when (primary?.rat) {
-            Rat.NR -> NetworkMode.NR_SA
-            Rat.LTE -> if (bandwidths.size > 1 ||
-                display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA
-            ) NetworkMode.LTE_CA else NetworkMode.LTE
-            Rat.WCDMA -> NetworkMode.UMTS
-            Rat.GSM -> NetworkMode.GSM
-            null -> NetworkMode.NONE
+    private fun networkMode(cells: List<Cell>, display: TelephonyDisplayInfo?, bandwidths: List<Int>, dataRat: Rat?): NetworkMode =
+        ServingRat.mode(
+            primaryRat = cells.firstOrNull { it.role == CellRole.PRIMARY }?.rat,
+            dataRat = dataRat,
+            overrideNsa = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+            overrideAdvanced = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED,
+            overrideLteCa = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA,
+            bandwidthCount = bandwidths.size,
+        )
+
+    /** The technology the phone is registered on for mobile data: NR means 5G SA; null when not registered. */
+    private fun dataRat(service: ServiceState): Rat? {
+        val ps = service.networkRegistrationInfoList.firstOrNull {
+            it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN &&
+                (it.domain and NetworkRegistrationInfo.DOMAIN_PS) != 0 && it.isRegistered
+        } ?: return null
+        return when (ps.accessNetworkTechnology) {
+            TelephonyManager.NETWORK_TYPE_NR -> Rat.NR
+            TelephonyManager.NETWORK_TYPE_LTE, NETWORK_TYPE_LTE_CA -> Rat.LTE
+            TelephonyManager.NETWORK_TYPE_UMTS, TelephonyManager.NETWORK_TYPE_HSDPA, TelephonyManager.NETWORK_TYPE_HSUPA,
+            TelephonyManager.NETWORK_TYPE_HSPA, TelephonyManager.NETWORK_TYPE_HSPAP -> Rat.WCDMA
+            TelephonyManager.NETWORK_TYPE_GSM, TelephonyManager.NETWORK_TYPE_GPRS, TelephonyManager.NETWORK_TYPE_EDGE -> Rat.GSM
+            else -> null
         }
     }
 
     companion object {
         private const val RECENT_MS = 60_000L
+        private const val ANCHOR_HOLD_MS = 15_000L
+        /** TelephonyManager.NETWORK_TYPE_LTE_CA, hidden in the SDK but reported by some modems. */
+        private const val NETWORK_TYPE_LTE_CA = 19
 
         val REQUIRED_PERMISSIONS = arrayOf(
             Manifest.permission.READ_PHONE_STATE,

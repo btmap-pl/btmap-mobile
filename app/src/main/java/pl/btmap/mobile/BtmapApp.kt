@@ -74,6 +74,9 @@ class BtmapApp : Application() {
             settings.settings.map { it.liveRefreshMs }.distinctUntilChanged().collect(core::setLiveRefreshMs)
         }
         scope.launch {
+            settings.settings.map { it.routeScreenOff }.distinctUntilChanged().collect(core::setRouteGps)
+        }
+        scope.launch {
             settings.settings.map { it.apiBaseUrl }.distinctUntilChanged().collect(core::setApiBaseUrl)
         }
         scope.launch {

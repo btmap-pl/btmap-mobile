@@ -1689,6 +1689,11 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         if (settings.coverageConsent == true) tr("Wysyłam anonimowe pomiary · w kolejce: $pending", "Sending anonymous measurements · queued: $pending") else tr("Udostępniaj anonimowe pomiary do wspólnej mapy", "Share anonymous measurements for the shared map"),
         settings.coverageConsent == true,
     ) { on -> onChange { it.copy(coverageConsent = on) } }
+    ToggleRow(
+        tr("Trasa przy wyłączonym ekranie", "Route with the screen off"),
+        tr("GPS co 5 s, gdy telefon jedzie — trasa bez dziur, trochę więcej baterii", "GPS every 5 s while the phone moves — a route without gaps, a little more battery"),
+        settings.routeScreenOff,
+    ) { on -> onChange { it.copy(routeScreenOff = on) } }
     Spacer(Modifier.height(14.dp))
     Label(tr("Odświeżanie na ekranie", "On-screen refresh"))
     Segmented(
@@ -1699,7 +1704,7 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
     Spacer(Modifier.height(10.dp))
     Hint(
         tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
-            tr("nie używa własnego GPS i opiera się na zgłoszeniach modemu, żeby oszczędzać baterię.", "it uses no GPS of its own and relies on modem reports to save battery."),
+            tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
     )
 }
 
