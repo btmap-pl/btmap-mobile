@@ -6,6 +6,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Modem and SIM problems on screen.** The Live screen, the notification and the cell history
+  show what the modem reports as wrong: emergency calls only, no service, searching, the network
+  rejecting the registration (with its 3GPP reject cause, e.g. "#15 no suitable cells in this
+  area"), mobile data or voice rejected, SIM missing, waiting for PIN, blocked (PUK), SIM lock or
+  card error, airplane mode, and mobile data or data roaming turned off. Serious problems are red,
+  the others orange, with a hint what to do where there is one.
+
 ### Fixed
 - **Routes with gaps.** With the screen off the app used no GPS of its own and dropped the
   inexact network positions, so a drive could have no points for kilometres. The route now follows

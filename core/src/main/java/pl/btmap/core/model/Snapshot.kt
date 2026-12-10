@@ -46,6 +46,8 @@ data class SimState(
     val updatedAtMillis: Long,
     /** Set when the modem could not be read, e.g. a missing permission. */
     val error: String? = null,
+    /** What the modem reports as wrong: no service, emergency calls only, rejected registration, SIM… */
+    val issues: List<NetworkIssue> = emptyList(),
 ) {
     val primary: Cell? get() = cells.firstOrNull { it.role == CellRole.PRIMARY }
     val secondaries: List<Cell> get() = cells.filter { it.role == CellRole.SECONDARY }

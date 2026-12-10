@@ -54,6 +54,8 @@ class CellEventLog(private val file: File? = null, private val max: Int = 5_000)
 
     private val lastSignature = HashMap<Int, String>()
     private val lastCarriers = HashMap<Int, List<EventCarrier>>()
+    /** Issues (no service, emergency only, rejected registration…) last logged per SIM. */
+    private val lastIssues = HashMap<Int, List<String>>()
     @Volatile private var dirty = false
 
     fun loadFromDisk() {
@@ -81,18 +83,23 @@ class CellEventLog(private val file: File? = null, private val max: Int = 5_000)
                 val carriers = sim.carriers.map(::toEvent)
                 val sig = signature(carriers)
                 val previous = lastSignature[sim.slotIndex]
-                if (sig == previous) continue
+                val issues = sim.issues.map { it.label(english = false) }
+                val issuesBefore = lastIssues[sim.slotIndex].orEmpty()
+                lastIssues[sim.slotIndex] = issues
+                val issueChanges = describeIssues(issuesBefore, issues)
+                if (sig == previous && issueChanges.isEmpty()) continue
                 val before = lastCarriers[sim.slotIndex].orEmpty()
                 lastSignature[sim.slotIndex] = sig
                 lastCarriers[sim.slotIndex] = carriers
-                if (previous == null && carriers.isEmpty()) continue
+                if (previous == null && carriers.isEmpty() && issueChanges.isEmpty()) continue
+                val cellChanges = if (sig == previous) emptyList() else describe(before, carriers, previous == null)
                 added += CellEvent(
                     timeMillis = now,
                     slot = sim.slotIndex,
                     plmn = (sim.registeredPlmn ?: sim.simPlmn)?.toString(),
                     mode = sim.mode.label,
                     carriers = carriers,
-                    changes = describe(before, carriers, previous == null),
+                    changes = cellChanges + issueChanges,
                     lat = fix?.lat,
                     lng = fix?.lng,
                 )
@@ -133,6 +140,12 @@ class CellEventLog(private val file: File? = null, private val max: Int = 5_000)
         carriers.joinToString(";") { "${it.rat}|${it.primary}|${it.channel}|${it.pci}|${it.node}|${it.bandwidthKhz}" }
 
     companion object {
+        /** "tylko połączenia alarmowe" when an issue starts, "koniec: …" when it is over. */
+        internal fun describeIssues(before: List<String>, after: List<String>): List<String> =
+            (after - before.toSet()).map { "⚠ $it" } + (before - after.toSet()).map { "$ENDED$it" }
+
+        const val ENDED = "koniec: "
+
         internal fun describe(before: List<EventCarrier>, after: List<EventCarrier>, first: Boolean): List<String> {
             if (after.isEmpty()) return listOf("utrata zasięgu")
             if (first) return listOf("start")

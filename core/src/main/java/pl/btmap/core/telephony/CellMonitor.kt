@@ -237,6 +237,7 @@ class CellMonitor(
         val nrAvailable = !hasNrLeg && (announced == NetworkMode.NR_NSA || announced == NetworkMode.NR_NSA_MMWAVE)
         val mode = if (nrAvailable) (if (bandwidths.size > 1) NetworkMode.LTE_CA else NetworkMode.LTE) else announced
 
+        val isDataSim = SubscriptionManager.getDefaultDataSubscriptionId() == sub.subscriptionId
         return SimState(
             subscriptionId = sub.subscriptionId,
             slotIndex = sub.simSlotIndex,
@@ -248,13 +249,57 @@ class CellMonitor(
             mode = mode,
             nrAvailable = nrAvailable,
             isRoaming = inputs.service?.roaming ?: false,
-            isDataSim = SubscriptionManager.getDefaultDataSubscriptionId() == sub.subscriptionId,
+            isDataSim = isDataSim,
             cells = cells,
             carrierBandwidthsKhz = bandwidths,
             carriers = carriers,
             carriersFromModem = !modem.isNullOrEmpty(),
             updatedAtMillis = System.currentTimeMillis(),
             error = inputs.error,
+            issues = NetworkStatus.issues(statusInput(tm, inputs.service, isDataSim)),
+        )
+    }
+
+    /** What Android reports about this SIM's state, registrations and data settings. */
+    @SuppressLint("MissingPermission")
+    private fun statusInput(tm: TelephonyManager, service: ServiceState?, isDataSim: Boolean): NetworkStatus.Input {
+        val sim = when (runCatching { tm.simState }.getOrDefault(TelephonyManager.SIM_STATE_UNKNOWN)) {
+            TelephonyManager.SIM_STATE_READY -> NetworkStatus.Sim.READY
+            TelephonyManager.SIM_STATE_ABSENT -> NetworkStatus.Sim.ABSENT
+            TelephonyManager.SIM_STATE_PIN_REQUIRED -> NetworkStatus.Sim.PIN
+            TelephonyManager.SIM_STATE_PUK_REQUIRED -> NetworkStatus.Sim.PUK
+            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> NetworkStatus.Sim.NETWORK_LOCKED
+            TelephonyManager.SIM_STATE_PERM_DISABLED, TelephonyManager.SIM_STATE_CARD_IO_ERROR,
+            TelephonyManager.SIM_STATE_CARD_RESTRICTED -> NetworkStatus.Sim.ERROR
+            else -> NetworkStatus.Sim.UNKNOWN
+        }
+        val state = when (service?.state) {
+            ServiceState.STATE_IN_SERVICE -> NetworkStatus.Service.IN_SERVICE
+            ServiceState.STATE_OUT_OF_SERVICE -> NetworkStatus.Service.OUT_OF_SERVICE
+            ServiceState.STATE_EMERGENCY_ONLY -> NetworkStatus.Service.EMERGENCY_ONLY
+            ServiceState.STATE_POWER_OFF -> NetworkStatus.Service.POWER_OFF
+            else -> NetworkStatus.Service.UNKNOWN
+        }
+        val registrations = service?.networkRegistrationInfoList.orEmpty()
+            .filter { it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN }
+            .map {
+                NetworkStatus.Registration(
+                    cs = (it.domain and NetworkRegistrationInfo.DOMAIN_CS) != 0,
+                    ps = (it.domain and NetworkRegistrationInfo.DOMAIN_PS) != 0,
+                    registered = it.isRegistered,
+                    searching = it.isSearching,
+                    rejectCause = it.rejectCause,
+                    emergency = NetworkRegistrationInfo.SERVICE_TYPE_EMERGENCY in it.availableServices,
+                )
+            }
+        return NetworkStatus.Input(
+            sim = sim,
+            service = state,
+            registrations = registrations,
+            isDataSim = isDataSim,
+            roaming = service?.roaming ?: false,
+            dataEnabled = runCatching { tm.isDataEnabled }.getOrNull(),
+            dataRoamingEnabled = runCatching { tm.isDataRoamingEnabled }.getOrNull(),
         )
     }
 

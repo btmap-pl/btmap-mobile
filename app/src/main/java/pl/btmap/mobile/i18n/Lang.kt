@@ -44,6 +44,7 @@ fun plural(n: Int, one: String, few: String, many: String, enOne: String, enMany
 /** Cell history entries are stored in Polish by the core; shown translated. */
 fun translateChange(change: String): String {
     if (!Lang.english) return change
+    pl.btmap.mobile.ui.translateIssueChange(change)?.let { return it }
     return when (change) {
         "utrata zasięgu" -> "service lost"
         "odzyskano zasięg" -> "service restored"

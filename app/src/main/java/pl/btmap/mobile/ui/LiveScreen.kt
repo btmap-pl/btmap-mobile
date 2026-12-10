@@ -145,10 +145,17 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
             Text(translateMessage(it), color = colors.bad, style = MaterialTheme.typography.bodySmall)
         }
 
+        if (sim.issues.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            IssueList(sim.issues)
+        }
+
         val primary = sim.primary
         if (primary == null) {
-            Spacer(Modifier.height(16.dp))
-            Text(tr("Brak obsługującej komórki", "No serving cell"), color = colors.muted)
+            if (sim.issues.isEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text(tr("Brak obsługującej komórki", "No serving cell"), color = colors.muted)
+            }
             return@Column
         }
 
