@@ -163,9 +163,9 @@ internal data class EditorStart(
 )
 
 /**
- * Add or correct a station, as on btmap.pl: operator, ID, address, position, structure and the
- * cells, which can be taken from the cells the phone is on right now. Sent to moderation (an
- * administrator's go straight in).
+ * Add or correct a station in three steps: who and what (operator, ID, structure), where
+ * (position and an address filled in from it), and the cells, taken from the network the phone is
+ * on. Sent to moderation on btmap.pl (an administrator's go straight in).
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -178,18 +178,16 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     val op0 = tower?.mainOperator
     val address = tower?.address.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
-    var lat by remember { mutableStateOf("%.6f".format(Locale.ROOT, tower?.lat ?: start.lat)) }
-    var lng by remember { mutableStateOf("%.6f".format(Locale.ROOT, tower?.lng ?: start.lng)) }
-    val latValue = lat.replace(',', '.').toDoubleOrNull()
-    val lngValue = lng.replace(',', '.').toDoubleOrNull()
-    val country = if (latValue != null && lngValue != null) Countries.at(latValue, lngValue) else null
+    var step by remember { mutableStateOf(0) }
+    var lat by remember { mutableStateOf(tower?.lat ?: start.lat) }
+    var lng by remember { mutableStateOf(tower?.lng ?: start.lng) }
+    val country = Countries.at(lat, lng)
     val networks = Operators.networksOf(country?.mcc ?: "260").map { it.btmapName }.distinct()
-    var operator by remember { mutableStateOf(op0?.name ?: start.operator?.takeIf { it in networks } ?: networks.first()) }
-    if (operator !in networks && !editing) operator = networks.first()
+    var operator by remember { mutableStateOf(op0?.name ?: start.operator?.takeIf { it in networks }) }
     var stationId by remember { mutableStateOf(tower?.stationId ?: op0?.stationIds?.firstOrNull().orEmpty()) }
     var city by remember { mutableStateOf(address.firstOrNull().orEmpty()) }
     var street by remember { mutableStateOf(address.drop(1).joinToString(", ")) }
-    var province by remember { mutableStateOf(tower?.province?.takeIf { it in PROVINCES } ?: "Mazowieckie") }
+    var province by remember { mutableStateOf(tower?.province?.takeIf { it in PROVINCES } ?: "") }
     var mastType by remember { mutableStateOf(tower?.mastType ?: "Nieznany") }
     var notes by remember { mutableStateOf(tower?.notes.orEmpty()) }
     var source by remember { mutableStateOf("") }
@@ -201,147 +199,215 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
             }
         }
     }
+    var openCell by remember { mutableStateOf<EditCell?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var geocoding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
 
-    // The phone's serving cells on the chosen network: one tap fills the cell list.
+    // The phone's serving cells on the chosen network.
     val live = sims.filter { it.operator?.btmapName == operator }.flatMap { s -> s.cells.filter { it.isServing } }.mapNotNull { it.toEditCell() }
     val missingLive = live.filter { l -> cells.none { it.key == l.key } }
+    // Plus numbers its sites after the eNB ("BT10374" is eNB 10374): offer it.
+    val suggestedId = if (operator == "Plus") live.firstOrNull { it.tech == "LTE" && it.nodeId.isNotEmpty() }?.nodeId?.let { "BT$it" } else null
+
+    fun fillAddress() {
+        geocoding = true; error = null
+        scope.launch {
+            val found = reverseGeocode(lat, lng)
+            geocoding = false
+            if (found == null) { error = tr("Nie udało się znaleźć adresu dla tej pozycji.", "No address found for this position."); return@launch }
+            found.city?.let { city = it }
+            street = found.street.orEmpty()
+            found.province?.let { p -> PROVINCES.firstOrNull { it.equals(p, ignoreCase = true) }?.let { province = it } }
+        }
+    }
+
+    // What blocks the next step, said plainly.
+    val blocker: String? = when (step) {
+        0 -> when {
+            operator == null -> tr("Wybierz operatora.", "Pick the operator.")
+            stationId.isBlank() -> tr("Podaj numer stacji.", "Enter the station ID.")
+            else -> null
+        }
+        1 -> when {
+            country == null -> tr("Pozycja musi być w Polsce, Rumunii albo na Ukrainie.", "The position must be in Poland, Romania or Ukraine.")
+            city.trim().length < 3 -> tr("Podaj miejscowość.", "Enter the town.")
+            else -> null
+        }
+        else -> when {
+            cells.isEmpty() -> tr("Dodaj co najmniej jedną komórkę.", "Add at least one cell.")
+            cells.any { it.pci.isEmpty() || it.earfcn.isEmpty() } -> tr("Każda komórka potrzebuje PCI i kanału.", "Every cell needs a PCI and a channel.")
+            else -> null
+        }
+    }
+
+    fun submit() {
+        busy = true; error = null
+        scope.launch {
+            try {
+                done = account.submitStation(
+                    StationDraft(
+                        operator = operator.orEmpty(), stationId = stationId, city = city, street = street,
+                        province = if (country == Countries.Country.PL) province else "",
+                        lat = lat, lng = lng, mastType = mastType, owner = tower?.owner ?: "Nieznany",
+                        notes = notes, editorNote = source, cells = cells.map { it.toDraft() },
+                        sourceTowerId = tower?.id,
+                    ),
+                )
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Header with the step progress.
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, tr("Zamknij", "Close")) }
-                    Column(Modifier.weight(1f)) {
-                        Text(if (editing) tr("Edycja stacji", "Edit station") else tr("Nowa stacja", "New station"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(tr("Trafi do moderacji na btmap.pl", "Goes to moderation on btmap.pl"), style = MaterialTheme.typography.bodySmall, color = colors.muted)
-                    }
-                    Button(
-                        onClick = {
-                            error = null
-                            val la = latValue; val ln = lngValue
-                            if (la == null || ln == null) { error = tr("Podaj poprawne współrzędne.", "Enter valid coordinates."); return@Button }
-                            busy = true
-                            scope.launch {
-                                try {
-                                    val status = account.submitStation(
-                                        StationDraft(
-                                            operator = operator, stationId = stationId, city = city, street = street,
-                                            province = if (country == Countries.Country.PL || country == null) province else "",
-                                            lat = la, lng = ln, mastType = mastType, owner = tower?.owner ?: "Nieznany",
-                                            notes = notes, editorNote = source, cells = cells.map { it.toDraft() },
-                                            sourceTowerId = tower?.id,
-                                        ),
-                                    )
-                                    done = status
-                                } catch (e: Exception) {
-                                    error = e.message ?: e.javaClass.simpleName
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(20.dp),
-                    ) {
-                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                        else Text(tr("Wyślij", "Send"), fontWeight = FontWeight.Bold)
+                    Text(
+                        if (editing) tr("Edycja stacji", "Edit station") else tr("Nowa stacja", "New station"),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                    )
+                    Text(tr("Krok ${step + 1} z 3", "Step ${step + 1} of 3"), style = MaterialTheme.typography.labelLarge, color = colors.muted)
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(3) { i ->
+                        Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(if (i <= step) colors.accent else colors.divider))
                     }
                 }
 
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    StepTitle(
+                        when (step) { 0 -> tr("Czyja to stacja?", "Whose station is it?"); 1 -> tr("Gdzie stoi?", "Where is it?"); else -> tr("Jakie ma komórki?", "Which cells does it have?") },
+                        when (step) {
+                            0 -> tr("Operator i numer, pod którym go znasz (np. z NetMonstera).", "The operator and the ID it goes by (e.g. from NetMonster).")
+                            1 -> tr("Stań pod masztem i użyj swojej pozycji. Adres uzupełni się sam.", "Stand by the mast and use your position. The address fills itself in.")
+                            else -> tr("Komórki, na których jest Twój telefon, są już dodane. Dotknij, aby poprawić.", "The cells your phone is on are added already. Tap one to correct it.")
+                        },
+                    )
                     AnimatedVisibility(error != null) {
                         Surface(shape = RoundedCornerShape(18.dp), color = colors.bad.copy(alpha = 0.14f)) {
                             Text(error.orEmpty(), Modifier.fillMaxWidth().padding(14.dp), color = colors.bad, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         }
                     }
 
-                    Section(tr("Operator", "Operator")) {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            networks.forEach { name ->
-                                val on = name == operator
-                                val brand = colors.brand(Color(operatorArgb(name)))
-                                val shape = RoundedCornerShape(18.dp)
-                                Row(
-                                    Modifier.clip(shape).background(if (on) brand.copy(alpha = 0.18f) else colors.cardRaised)
-                                        .border(if (on) 2.dp else 1.dp, if (on) brand else colors.divider, shape)
-                                        .clickable(enabled = !editing) { operator = name }
-                                        .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    OperatorLogo(name, brand, 34.dp)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    when (step) {
+                        0 -> {
+                            // Every network visible at once: a 2-column grid of logo tiles.
+                            networks.chunked(2).forEach { row ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    row.forEach { name ->
+                                        OperatorTile(name, selected = operator == name, enabled = !editing || operator == name, modifier = Modifier.weight(1f)) { operator = name }
+                                    }
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
+                            Field(stationId, { stationId = it.take(40) }, tr("Numer stacji", "Station ID"))
+                            if (suggestedId != null && stationId != suggestedId) {
+                                Suggestion(tr("Użyj $suggestedId (z Twojego eNB)", "Use $suggestedId (from your eNB)")) { stationId = suggestedId }
+                            }
+                            Text(tr("Konstrukcja", "Structure"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MAST_TYPES.forEach { t -> ChoiceChip(t, mastType == t) { mastType = t } }
+                            }
                         }
-                        if (editing) Hint(tr("Operatora edytowanej stacji nie można zmienić.", "The operator of a station being edited cannot change."))
-                    }
-
-                    Section(tr("Stacja", "Station")) {
-                        Field(stationId, { stationId = it }, tr("Numer stacji (np. BT10374)", "Station ID (e.g. BT10374)"))
-                        Field(city, { city = it }, tr("Miejscowość", "Town"))
-                        Field(street, { street = it }, tr("Ulica, numer, opis miejsca", "Street, number, place"))
-                        if (country == null || country == Countries.Country.PL) Picker(tr("Województwo", "Region"), province, PROVINCES) { province = it }
-                        Picker(tr("Konstrukcja", "Structure"), mastType, MAST_TYPES) { mastType = it }
-                    }
-
-                    Section(tr("Położenie", "Position")) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Field(lat, { lat = it }, tr("Szerokość", "Latitude"), Modifier.weight(1f), numeric = true)
-                            Field(lng, { lng = it }, tr("Długość", "Longitude"), Modifier.weight(1f), numeric = true)
+                        1 -> {
+                            Surface(shape = RoundedCornerShape(24.dp), color = colors.card) {
+                                Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(44.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.LocationOn, null, tint = colors.accent)
+                                        }
+                                        Spacer(Modifier.width(14.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("%.5f, %.5f".format(Locale.ROOT, lat, lng), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                when (country) {
+                                                    Countries.Country.PL -> tr("Polska", "Poland"); Countries.Country.RO -> tr("Rumunia", "Romania")
+                                                    Countries.Country.UA -> tr("Ukraina", "Ukraine"); null -> tr("Poza obsługiwanymi krajami", "Outside the supported countries")
+                                                },
+                                                style = MaterialTheme.typography.bodySmall, color = if (country == null) colors.bad else colors.muted,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (fix != null) FilledTonalButton(
+                                            onClick = { lat = fix.lat; lng = fix.lng },
+                                            shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
+                                        ) { Text(fix.accuracyMeters?.let { tr("Moja pozycja ±${it.toInt()} m", "My position ±${it.toInt()} m") } ?: tr("Moja pozycja", "My position"), maxLines = 1) }
+                                        Button(onClick = { fillAddress() }, enabled = !geocoding, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
+                                            if (geocoding) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                            else Text(tr("Uzupełnij adres", "Fill in address"), maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            Field(city, { city = it }, tr("Miejscowość", "Town"))
+                            Field(street, { street = it }, tr("Ulica i numer (opcjonalnie)", "Street and number (optional)"))
+                            if (country == Countries.Country.PL) Picker(tr("Województwo", "Region"), province.ifEmpty { tr("Wybierz", "Pick") }, PROVINCES) { province = it }
                         }
-                        if (fix != null) {
-                            FilledTonalButton(
-                                onClick = { lat = "%.6f".format(Locale.ROOT, fix.lat); lng = "%.6f".format(Locale.ROOT, fix.lng) },
-                                shape = RoundedCornerShape(16.dp),
-                            ) {
-                                Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp))
+                        else -> {
+                            if (missingLive.isNotEmpty()) {
+                                Surface(onClick = { cells.addAll(missingLive) }, shape = RoundedCornerShape(20.dp), color = colors.accent.copy(alpha = 0.14f)) {
+                                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(40.dp).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onPrimary)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(tr("Dodaj z mojej sieci (${missingLive.size})", "Add from my network (${missingLive.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.accent)
+                                            Text(missingLive.joinToString(" · ") { bandLabel(it) }, style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                                        }
+                                    }
+                                }
+                            }
+                            cells.forEach { cell ->
+                                CellSummary(cell, open = openCell === cell, onToggle = { openCell = if (openCell === cell) null else cell }, onDelete = { cells.remove(cell); if (openCell === cell) openCell = null })
+                            }
+                            OutlinedButton(onClick = { EditCell("LTE", "b3").also { cells.add(it); openCell = it } }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(fix.accuracyMeters?.let { a -> tr("Moja pozycja (±${a.toInt()} m)", "My position (±${a.toInt()} m)") } ?: tr("Moja pozycja", "My position"))
+                                Text(tr("Dodaj komórkę ręcznie", "Add a cell by hand"))
+                            }
+                            Field(source, { source = it }, tr("Skąd masz dane? (dla moderatora, opcjonalnie)", "Where is the data from? (for the moderator, optional)"), singleLine = false)
+                            Field(notes, { notes = it }, tr("Opis stacji (opcjonalnie)", "Station description (optional)"), singleLine = false)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                // Bottom bar: back and next / send, with what is missing above it.
+                Surface(color = colors.card, shadowElevation = 8.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                        blocker?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.muted, modifier = Modifier.padding(bottom = 8.dp)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (step > 0) OutlinedButton(onClick = { step--; error = null }, shape = RoundedCornerShape(18.dp), modifier = Modifier.weight(1f).height(52.dp)) {
+                                Text(tr("Wstecz", "Back"), fontWeight = FontWeight.SemiBold)
+                            }
+                            Button(
+                                onClick = {
+                                    error = null
+                                    if (step < 2) {
+                                        step++
+                                        // Entering the cells step fills in the phone's cells once.
+                                        if (step == 2 && cells.isEmpty()) cells.addAll(live)
+                                    } else submit()
+                                },
+                                enabled = blocker == null && !busy,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.weight(if (step > 0) 1.4f else 1f).height(52.dp),
+                            ) {
+                                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                else Text(if (step < 2) tr("Dalej", "Next") else tr("Wyślij do moderacji", "Send to moderation"), fontWeight = FontWeight.Bold)
                             }
                         }
-                        Hint(
-                            when (country) {
-                                null -> tr("Stacja musi być w Polsce, Rumunii albo na Ukrainie.", "The station must be in Poland, Romania or Ukraine.")
-                                Countries.Country.PL -> tr("Polska", "Poland")
-                                Countries.Country.RO -> tr("Rumunia", "Romania")
-                                Countries.Country.UA -> tr("Ukraina", "Ukraine")
-                            },
-                        )
                     }
-
-                    Section(tr("Komórki", "Cells") + if (cells.isNotEmpty()) " (${cells.size})" else "") {
-                        if (missingLive.isNotEmpty()) {
-                            Surface(onClick = { cells.addAll(missingLive) }, shape = RoundedCornerShape(18.dp), color = colors.accent.copy(alpha = 0.14f)) {
-                                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(40.dp).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Add, null, tint = MaterialTheme.colorScheme.onPrimary)
-                                    }
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(tr("Dodaj z mojej sieci", "Add from my network"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.accent)
-                                        Text(missingLive.joinToString(" · ") { "${it.tech} ${it.band}" + (it.pci.takeIf(String::isNotEmpty)?.let { p -> " PCI $p" } ?: "") }, style = MaterialTheme.typography.bodySmall, color = colors.muted)
-                                    }
-                                }
-                            }
-                        }
-                        cells.forEachIndexed { i, cell -> CellEditor(i, cell) { cells.remove(cell) } }
-                        OutlinedButton(onClick = { cells.add(EditCell("LTE", "b3")) }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("Dodaj komórkę ręcznie", "Add a cell by hand"))
-                        }
-                        Hint(tr("Wymagane: pasmo, PCI i kanał (EARFCN); dla LTE także CID 1–255.", "Required: band, PCI and channel (EARFCN); for LTE also CID 1–255."))
-                    }
-
-                    Section(tr("Uwagi", "Notes")) {
-                        Field(notes, { notes = it }, tr("Opis stacji (widoczny na mapie)", "Station description (shown on the map)"), singleLine = false)
-                        Field(source, { source = it }, tr("Źródło danych dla moderatora (np. NetMonster, obserwacja)", "Data source for the moderator (e.g. NetMonster, on site)"), singleLine = false)
-                    }
-                    Spacer(Modifier.height(24.dp))
                 }
             }
         }
@@ -363,67 +429,160 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     }
 }
 
+@Composable
+private fun StepTitle(title: String, subtitle: String) {
+    Column {
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Btmap.colors.muted)
+    }
+}
+
+/** A network to pick: its logo large, the name under it, an outline in its colour when chosen. */
+@Composable
+private fun OperatorTile(name: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = Btmap.colors
+    val brand = colors.brand(Color(operatorArgb(name)))
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(if (selected) brand.copy(alpha = 0.16f) else colors.card)
+            .border(if (selected) 2.5.dp else 1.dp, if (selected) brand else colors.divider, shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        OperatorLogo(name, brand, 56.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (enabled) MaterialTheme.colorScheme.onSurface else colors.faint)
+    }
+}
+
+@Composable
+private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = Btmap.colors
+    val shape = RoundedCornerShape(12.dp)
+    Text(
+        text,
+        Modifier.clip(shape).background(if (selected) colors.accent.copy(alpha = 0.18f) else colors.card)
+            .border(1.dp, if (selected) colors.accent else colors.divider, shape)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        color = if (selected) colors.accent else MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
+private fun Suggestion(text: String, onClick: () -> Unit) {
+    val colors = Btmap.colors
+    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = colors.accent.copy(alpha = 0.12f)) {
+        Text(text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.labelLarge, color = colors.accent, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun bandLabel(c: EditCell): String =
+    (BAND_OPTIONS[c.tech]?.firstOrNull { it.first == c.band }?.second ?: c.band).let { "${c.tech} $it" }
+
+/** One cell as a card: what it is and its numbers; tapping opens the fields to correct it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CellSummary(cell: EditCell, open: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+    val colors = Btmap.colors
+    val incomplete = cell.pci.isEmpty() || cell.earfcn.isEmpty()
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(colors.card)
+            .border(if (open) 2.dp else 1.dp, if (open) colors.accent else if (incomplete) colors.poor else colors.divider, shape),
+    ) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Text(when (cell.tech) { "5G" -> "5G"; "LTE" -> "4G"; "UMTS" -> "3G"; else -> "2G" }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = colors.accent)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(BAND_OPTIONS[cell.tech]?.firstOrNull { it.first == cell.band }?.second ?: cell.band, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                val parts = listOfNotNull(
+                    cell.nodeId.takeIf(String::isNotEmpty)?.let { (if (cell.tech == "5G") "gNB " else if (cell.tech == "LTE") "eNB " else "RNC ") + it },
+                    cell.cellId.takeIf(String::isNotEmpty)?.let { "CID $it" },
+                    cell.pci.takeIf(String::isNotEmpty)?.let { "PCI $it" },
+                    cell.azimuth.takeIf(String::isNotEmpty)?.let { "$it°" },
+                )
+                Text(
+                    if (incomplete) tr("Uzupełnij PCI i kanał", "Fill in PCI and channel") else parts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = if (incomplete) colors.poor else colors.muted,
+                )
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, tr("Usuń komórkę", "Remove cell"), tint = colors.faint) }
+        }
+        AnimatedVisibility(open) { CellFields(cell) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CellEditor(index: Int, cell: EditCell, onDelete: () -> Unit) {
-    val colors = Btmap.colors
-    Surface(shape = RoundedCornerShape(20.dp), color = colors.cardRaised) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Komórka ${index + 1}", "Cell ${index + 1}"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, tr("Usuń komórkę", "Remove cell"), tint = colors.bad) }
+private fun CellFields(cell: EditCell) {
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            TECHS.forEachIndexed { i, t ->
+                SegmentedButton(
+                    selected = cell.tech == t,
+                    onClick = { if (cell.tech != t) { cell.tech = t; cell.band = BAND_OPTIONS.getValue(t).first().first } },
+                    shape = SegmentedButtonDefaults.itemShape(i, TECHS.size),
+                    icon = {},
+                ) { Text(t, style = MaterialTheme.typography.labelLarge) }
             }
+        }
+        val options = BAND_OPTIONS.getValue(cell.tech)
+        Picker(tr("Pasmo", "Band"), options.firstOrNull { it.first == cell.band }?.second ?: cell.band, options.map { it.second }) { label ->
+            options.firstOrNull { it.second == label }?.let { cell.band = it.first }
+        }
+        val nodeLabel = when (cell.tech) { "5G" -> "gNB"; "LTE" -> "eNB"; "UMTS" -> "RNC"; else -> null }
+        val pciLabel = when (cell.tech) { "UMTS" -> "PSC"; "GSM" -> "BSIC"; else -> "PCI" }
+        val chLabel = when (cell.tech) { "5G" -> "NR-ARFCN"; "LTE" -> "EARFCN"; "UMTS" -> "UARFCN"; else -> "ARFCN" }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (nodeLabel != null) Field(cell.nodeId, { cell.nodeId = it.digits() }, nodeLabel, Modifier.weight(1f), numeric = true)
+            Field(cell.cellId, { cell.cellId = it.digits() }, if (cell.tech == "5G") "NCI" else "CID", Modifier.weight(1f), numeric = true)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(cell.pci, { cell.pci = it.digits() }, pciLabel, Modifier.weight(1f), numeric = true)
+            Field(cell.earfcn, { cell.earfcn = it.digits() }, chLabel, Modifier.weight(1f), numeric = true)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(cell.azimuth, { cell.azimuth = it.digits() }, tr("Azymut °", "Azimuth °"), Modifier.weight(1f), numeric = true)
+            Field(cell.tac, { cell.tac = it.digits() }, if (cell.tech == "LTE" || cell.tech == "5G") "TAC" else "LAC", Modifier.weight(1f), numeric = true)
+        }
+        if (cell.tech == "5G") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                TECHS.forEachIndexed { i, t ->
-                    SegmentedButton(
-                        selected = cell.tech == t,
-                        onClick = { if (cell.tech != t) { cell.tech = t; cell.band = BAND_OPTIONS.getValue(t).first().first } },
-                        shape = SegmentedButtonDefaults.itemShape(i, TECHS.size),
-                        icon = {},
-                    ) { Text(t, style = MaterialTheme.typography.labelLarge) }
-                }
-            }
-            val options = BAND_OPTIONS.getValue(cell.tech)
-            Picker(tr("Pasmo", "Band"), options.firstOrNull { it.first == cell.band }?.second ?: cell.band, options.map { it.second }) { label ->
-                options.firstOrNull { it.second == label }?.let { cell.band = it.first }
-            }
-            val nodeLabel = when (cell.tech) { "5G" -> "gNB"; "LTE" -> "eNB"; "UMTS" -> "RNC"; else -> null }
-            val pciLabel = when (cell.tech) { "UMTS" -> "PSC"; "GSM" -> "BSIC"; else -> "PCI" }
-            val chLabel = when (cell.tech) { "5G" -> "NR-ARFCN"; "LTE" -> "EARFCN"; "UMTS" -> "UARFCN"; else -> "ARFCN" }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (nodeLabel != null) Field(cell.nodeId, { cell.nodeId = it.digits() }, nodeLabel, Modifier.weight(1f), numeric = true)
-                Field(cell.cellId, { cell.cellId = it.digits() }, if (cell.tech == "5G") "NCI" else "CID", Modifier.weight(1f), numeric = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(cell.pci, { cell.pci = it.digits() }, pciLabel, Modifier.weight(1f), numeric = true)
-                Field(cell.earfcn, { cell.earfcn = it.digits() }, chLabel, Modifier.weight(1f), numeric = true)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Field(cell.azimuth, { cell.azimuth = it.digits() }, tr("Azymut °", "Azimuth °"), Modifier.weight(1f), numeric = true)
-                Field(cell.tac, { cell.tac = it.digits() }, if (cell.tech == "LTE" || cell.tech == "5G") "TAC" else "LAC", Modifier.weight(1f), numeric = true)
-            }
-            if (cell.tech == "5G") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("NSA", "SA").forEachIndexed { i, m ->
-                        SegmentedButton(selected = cell.mode == m, onClick = { cell.mode = m }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text("5G $m") }
-                    }
+                listOf("NSA", "SA").forEachIndexed { i, m ->
+                    SegmentedButton(selected = cell.mode == m, onClick = { cell.mode = m }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {}) { Text("5G $m") }
                 }
             }
         }
     }
+}
+
+private data class FoundAddress(val city: String?, val street: String?, val province: String?)
+
+/** Town, street and region of a position from OpenStreetMap (Nominatim), when the user asks. */
+private suspend fun reverseGeocode(lat: Double, lng: Double): FoundAddress? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val url = java.net.URL("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=pl&lat=%.6f&lon=%.6f".format(Locale.ROOT, lat, lng))
+        val conn = url.openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 8000; conn.readTimeout = 8000
+        conn.setRequestProperty("User-Agent", "BTMap-Mobile")
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val a = org.json.JSONObject(body).optJSONObject("address") ?: return@runCatching null
+        fun s(k: String) = a.optString(k).takeIf { it.isNotBlank() }
+        val city = s("city") ?: s("town") ?: s("village") ?: s("hamlet") ?: s("municipality")
+        val street = listOfNotNull(s("road"), s("house_number")).joinToString(" ").ifBlank { null }
+        val province = s("state")?.removePrefix("województwo ")?.replaceFirstChar { it.uppercase() }
+        FoundAddress(city, street, province)
+    }.getOrNull()
 }
 
 private fun String.digits() = filter(Char::isDigit).take(12)
-
-@Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = Btmap.colors.card) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            content()
-        }
-    }
-}
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier.fillMaxWidth(), numeric: Boolean = false, singleLine: Boolean = true) {
@@ -457,11 +616,6 @@ private fun Picker(label: String, value: String, options: List<String>, onPick: 
             options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { onPick(o); open = false }) }
         }
     }
-}
-
-@Composable
-private fun Hint(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
 }
 
 /** The live cells' operator for a new station: the data SIM's network. */
