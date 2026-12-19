@@ -99,7 +99,7 @@ class BtmapApp : Application() {
                 val s = settings.settings.value
                 val needed = withContext(Dispatchers.IO) {
                     when (source) {
-                        StationSource.BTMAP -> core.stations.info(source) == null
+                        StationSource.BTMAP -> false // read online from btmap.pl
                         StationSource.BTSEARCH -> core.stations.staleOperators(source, s.btsearchMncs, DatabaseWorker.maxAgeMs(s)).isNotEmpty()
                         StationSource.CUSTOM -> false
                     }

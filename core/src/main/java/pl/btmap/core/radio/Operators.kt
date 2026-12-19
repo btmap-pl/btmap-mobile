@@ -47,6 +47,10 @@ object Operators {
 
     fun byPlmn(plmn: Plmn?): Operator? = plmn?.let { KNOWN[it.numeric] }
 
+    /** Operator by its btmap.pl name ("Plus", "Orange RO"…), the main network when names repeat. */
+    fun byName(btmapName: String?): Operator? =
+        btmapName?.let { name -> KNOWN.values.firstOrNull { it.btmapName.equals(name, ignoreCase = true) } }
+
     fun isPolish(plmn: Plmn?): Boolean = plmn?.mcc == "260"
 
     fun displayName(plmn: Plmn?, alpha: String?): String =

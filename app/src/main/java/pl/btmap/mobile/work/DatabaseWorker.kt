@@ -15,7 +15,7 @@ import pl.btmap.mobile.settings.Settings
 import java.util.concurrent.TimeUnit
 
 /**
- * Downloads the selected station database. Scheduled periodically (only on Wi-Fi when the user
+ * Downloads the BTSearch station database (BTMap is read online). Scheduled periodically (only on Wi-Fi when the user
  * wants that, never on low battery or low storage) and on demand from settings.
  */
 class DatabaseWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -23,6 +23,8 @@ class DatabaseWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val app = applicationContext as BtmapApp
         val settings = app.settings.settings.value
+        // BTMap is read live from btmap.pl; only BTSearch is downloaded.
+        if (!settings.database.isDownloaded) return Result.success()
         // The networks of the SIM cards in the phone are downloaded first.
         val simMncs = app.core.state.value.snapshot.sims
             .sortedByDescending { it.isDataSim }
@@ -51,7 +53,7 @@ class DatabaseWorker(context: Context, params: WorkerParameters) : CoroutineWork
         /** (Re)plans automatic downloads after a settings change. */
         fun schedule(context: Context, s: Settings) {
             val wm = WorkManager.getInstance(context)
-            if (s.dbRefreshDays <= 0) {
+            if (s.dbRefreshDays <= 0 || !s.database.isDownloaded) {
                 wm.cancelUniqueWork(PERIODIC)
                 return
             }

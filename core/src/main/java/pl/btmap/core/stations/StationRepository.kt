@@ -51,8 +51,9 @@ sealed interface ImportState {
 }
 
 /**
- * The station database the app looks cells up in: either BTMap's own (no UKE records) or
- * BTSearch's, both downloaded to the phone so lookups work offline and cost no data.
+ * The station database the app looks cells up in. BTMap is read live from btmap.pl (nothing is
+ * stored here); BTSearch is downloaded to the phone, so its lookups work offline and cost no data.
+ * The user's own NetMonster file is always looked up first.
  */
 class StationRepository(context: Context) {
     private val db = StationDb(context)
@@ -91,8 +92,17 @@ class StationRepository(context: Context) {
         return null
     }
 
-    /** The user's own file first (it is what they trust for their area), then the selected database. */
-    private fun lookupOrder(): List<StationSource> = listOf(StationSource.CUSTOM, _source.value).distinct()
+    /** The user's own file first (it is what they trust for their area), then the downloaded database. */
+    private fun lookupOrder(): List<StationSource> =
+        listOf(StationSource.CUSTOM, _source.value).filter { it.isDownloaded }.distinct()
+
+    /** Whether the selected database is the live btmap.pl one (looked up online, not stored). */
+    val isOnline: Boolean get() = !_source.value.isDownloaded
+
+    /** Frees the space of the BTMap copy older versions downloaded; BTMap is read online now. */
+    fun dropStoredBtmap() {
+        runCatching { if (db.info(StationSource.BTMAP) != null) runBlocking { importLock.withLock { db.clear(StationSource.BTMAP) } } }
+    }
 
     /** The database's rows for one cell (TAC, PCI, channel); empty if it is not listed. Off the main thread. */
     fun cellRecords(key: DbCellKey): List<StationDb.CellRecord> = lookupOrder().firstNotNullOfOrNull { source ->
@@ -172,11 +182,7 @@ class StationRepository(context: Context) {
                 val cancelled = { !ctx.isActive }
                 val result = runCatching {
                     when (source) {
-                        StationSource.BTMAP -> {
-                            _state.value = ImportState.Running(source, 0, 0, 0)
-                            val progress = progressFor(source)
-                            db.replace(source, null) { writer -> BtmapImporter.import(writer, apiBase, progress, cancelled) }
-                        }
+                        StationSource.BTMAP -> throw ImportException("BTMap działa online, nie trzeba go pobierać")
                         StationSource.BTSEARCH -> downloadBtsearch(btsearchMncs, preferredMncs, maxAgeMs, cancelled)
                         StationSource.CUSTOM -> throw ImportException("Własną bazę wczytuje się z pliku")
                     }
@@ -257,16 +263,6 @@ class StationRepository(context: Context) {
         return info ?: db.info(source) ?: throw ImportException("Brak danych")
     }
 
-    private fun progressFor(source: StationSource) = object : ImportProgress {
-        override fun update(done: Int, total: Int, cells: Int) {
-            _state.value = ImportState.Running(source, done, total, cells)
-        }
-
-        override fun waiting(untilMillis: Long?) {
-            _state.update { if (it is ImportState.Running) it.copy(waitingUntil = untilMillis) else it }
-        }
-    }
-
     /** Operators of [source] that would be downloaded now: missing ones and those older than [maxAgeMs]. */
     fun staleOperators(source: StationSource, mncs: Set<Int>, maxAgeMs: Long): Set<Int> {
         val updated = runCatching { db.operatorUpdated(source) }.getOrDefault(emptyMap())
@@ -277,6 +273,12 @@ class StationRepository(context: Context) {
     /** Sites of the selected database in a box, for the map. Off the main thread. */
     fun sitesIn(south: Double, west: Double, north: Double, east: Double): List<StationDb.MapSite> =
         lookupOrder().flatMap { source -> runCatching { db.sitesIn(source, south, west, north, east) }.getOrDefault(emptyList()) }
+
+    /** Sites of every database stored on the phone (BTSearch, own file) in a box, for the map. Off the main thread. */
+    fun localSitesIn(south: Double, west: Double, north: Double, east: Double): List<StationDb.MapSite> =
+        listOf(StationSource.CUSTOM, StationSource.BTSEARCH).flatMap { source ->
+            runCatching { db.sitesIn(source, south, west, north, east) }.getOrDefault(emptyList())
+        }
 
     /** What an `.ntm` import read: cells saved and rows skipped (no coordinates or not a cell). */
     data class NtmImport(val info: SourceInfo, val skipped: Int)

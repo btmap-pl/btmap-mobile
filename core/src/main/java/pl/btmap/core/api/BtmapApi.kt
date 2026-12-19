@@ -137,6 +137,23 @@ class BtmapApi(
         return (0 until items.length()).map { parseStation(items.getJSONObject(it), null) }
     }
 
+    /** `GET /api/towers?view=map` — the stations in a box (UKE and community), as the web map shows them. */
+    suspend fun towersIn(south: Double, west: Double, north: Double, east: Double, zoom: Int): List<BtmapTower> {
+        val params = mapOf(
+            "minLat" to "%.5f".format(java.util.Locale.ROOT, south.coerceIn(-90.0, 90.0)),
+            "maxLat" to "%.5f".format(java.util.Locale.ROOT, north.coerceIn(-90.0, 90.0)),
+            "minLng" to "%.5f".format(java.util.Locale.ROOT, west.coerceIn(-180.0, 180.0)),
+            "maxLng" to "%.5f".format(java.util.Locale.ROOT, east.coerceIn(-180.0, 180.0)),
+            "view" to "map",
+            "zoom" to zoom.toString(),
+        )
+        val items = getJson("/api/towers", params).optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { runCatching { BtmapTower.parse(items.getJSONObject(it)) }.getOrNull() }
+    }
+
+    /** `GET /api/towers/:id` — one station with its eNB/gNB links. */
+    suspend fun tower(id: String): BtmapTower = BtmapTower.parse(getJson("/api/towers/${encode(id)}", emptyMap()))
+
     /** `GET /api/health` — reachability check for settings / diagnostics. */
     suspend fun health(): JSONObject = getJson("/api/health", emptyMap())
 

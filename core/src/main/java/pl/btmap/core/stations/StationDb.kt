@@ -8,13 +8,13 @@ import android.database.sqlite.SQLiteStatement
 import pl.btmap.core.model.Rat
 
 /** Where a downloaded station database comes from. */
-enum class StationSource(val id: Int, val label: String) {
-    /** btmapv2 stations added by the community — no UKE registry records. */
-    BTMAP(1, "BTMap"),
-    /** btsearch.pl export (NetMonster format). */
-    BTSEARCH(2, "BTSearch"),
+enum class StationSource(val id: Int, val label: String, val isDownloaded: Boolean) {
+    /** btmap.pl, read live: the UKE registry and the stations added by the community. */
+    BTMAP(1, "BTMap", false),
+    /** btsearch.pl export (NetMonster format), downloaded to the phone. */
+    BTSEARCH(2, "BTSearch", true),
     /** The user's own NetMonster `.ntm` file; looked up before the downloaded database, in any country. */
-    CUSTOM(3, "NTM"),
+    CUSTOM(3, "NTM", true),
 }
 
 data class SourceInfo(val updatedAtMillis: Long, val sites: Int, val cells: Int, val detail: String?)

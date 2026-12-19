@@ -155,6 +155,7 @@ class BtmapCore(
 
     init {
         scope.launch(Dispatchers.IO) { log.loadFromDisk(); events.loadFromDisk() }
+        scope.launch(Dispatchers.IO) { stations.dropStoredBtmap() }
         // New data or another database: forget resolved stations so cells are looked up again.
         scope.launch {
             stations.version.collect {
@@ -378,7 +379,8 @@ class BtmapCore(
             if (!claimed) continue
             scope.launch {
                 try {
-                    val station = withContext(Dispatchers.IO) { stations.find(key) }
+                    // The user's own file and BTSearch (when downloaded) first, then btmap.pl online.
+                    val station = withContext(Dispatchers.IO) { stations.find(key) } ?: api.stationFor(key)
                     synchronized(inFlight) { failedAt.remove(key) }
                     _state.update { it.copy(stations = it.stations + (key to station), apiError = null) }
                 } catch (e: Exception) {

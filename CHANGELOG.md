@@ -4,6 +4,20 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Station card.** Tapping a station on the map opens a Material 3 sheet: operator, station ID,
+  address and distance, the other operators on the same mast, buttons to navigate, share, open on
+  btmap.pl and copy the position, and tabs with the details (height, structure, sector azimuths),
+  the bands per technology (new UKE entries marked) and the linked eNB/gNB and cells.
+
+### Changed
+- **BTMap is online.** The BTMap database is no longer downloaded: the map loads the stations
+  (UKE registry and community) live from btmap.pl for the area on screen, and cells not found on
+  the phone are looked up there. Only BTSearch is still downloaded; when it is, the map can switch
+  to it, for example offline. The old downloaded BTMap copy is deleted to free space.
+
 ## [0.1.0-beta.19] - 2026-12-19
 
 ### Added

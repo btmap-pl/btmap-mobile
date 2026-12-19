@@ -127,9 +127,23 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     LaunchedEffect(networks) { if (networks.none { it.btmapName == operator }) { operator = networks.first().btmapName; layerKey = "" } }
     var layers by remember { mutableStateOf<Map<String, List<CoverageLayer>>>(emptyMap()) }
     var version by remember { mutableStateOf("0") }
-    var selected by remember { mutableStateOf<StationDb.MapSite?>(null) }
+    var selected by remember { mutableStateOf<MapStation?>(null) }
     var zoom by remember { mutableStateOf(13.0) }
     var loadedSites by remember { mutableStateOf(0) }
+    // Stations come live from btmap.pl; a downloaded BTSearch copy (or the user's own file) can be
+    // shown instead, e.g. offline.
+    var showLocal by rememberSaveable { mutableStateOf(false) }
+    val dbVersion by app.core.stations.version.collectAsStateWithLifecycle()
+    val localLabel = remember(dbVersion) {
+        when {
+            app.core.stations.info(pl.btmap.core.stations.StationSource.BTSEARCH) != null -> "BTSearch"
+            app.core.stations.info(pl.btmap.core.stations.StationSource.CUSTOM) != null -> "NTM"
+            else -> null
+        }
+    }
+    if (localLabel == null && showLocal) showLocal = false
+    var stationsError by remember { mutableStateOf(false) }
+    var stationsLoading by remember { mutableStateOf(false) }
 
     val mapView = remember { createMap(context, colors.isDark) }
     val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
@@ -181,13 +195,23 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     fun reloadStations() {
         loadJob?.cancel()
         loadJob = scope.launch {
-            delay(250)
+            delay(if (showLocal) 250 else 400)
             zoom = mapView.zoomLevelDouble
             if (mode != MapMode.STATIONS || zoom < MIN_STATION_ZOOM) {
-                stationsOverlay.sites = emptyList(); loadedSites = 0; mapView.invalidate(); return@launch
+                stationsOverlay.sites = emptyList(); loadedSites = 0; stationsError = false; mapView.invalidate(); return@launch
             }
             val box = mapView.boundingBox
-            val sites = withContext(Dispatchers.IO) { app.core.stations.sitesIn(box.latSouth, box.lonWest, box.latNorth, box.lonEast) }
+            val sites = if (showLocal) {
+                withContext(Dispatchers.IO) { app.core.stations.localSitesIn(box.latSouth, box.lonWest, box.latNorth, box.lonEast) }
+                    .map { it.toMapStation() }
+            } else {
+                stationsLoading = true
+                val towers = runCatching { app.core.api.towersIn(box.latSouth, box.lonWest, box.latNorth, box.lonEast, zoom.toInt()) }
+                stationsLoading = false
+                stationsError = towers.isFailure
+                // Offline: keep what is on the map rather than emptying it.
+                towers.getOrNull()?.let { withContext(Dispatchers.Default) { groupTowers(it) } } ?: return@launch
+            }
             stationsOverlay.sites = sites
             loadedSites = sites.size
             mapView.invalidate()
@@ -235,7 +259,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     stationsOverlay.me = state.fix?.let { GeoPoint(it.lat, it.lng) }
     stationsOverlay.connected = connected
     stationsOverlay.showStations = mode == MapMode.STATIONS
-    stationsOverlay.selectedId = selected?.id
+    stationsOverlay.selectedId = selected?.key
     LaunchedEffect(connected, state.fix, mode) { mapView.invalidate() }
 
     // Coverage tile layer for the chosen operator / band.
@@ -255,6 +279,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         selected = null
         reloadStations()
     }
+    LaunchedEffect(showLocal, dbVersion, apiBase) { reloadStations() }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
@@ -348,10 +373,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 )
             }
 
+            if (mode == MapMode.STATIONS && localLabel != null) {
+                SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
+            }
             if (mode == MapMode.STATIONS && zoom < MIN_STATION_ZOOM) {
                 Hint(tr("Przybliż mapę, aby zobaczyć nadajniki", "Zoom in to see stations"))
-            } else if (mode == MapMode.STATIONS && loadedSites == 0 && app.core.stations.info(app.core.stations.source.value) == null) {
-                Hint(tr("Pobierz bazę stacji w Ustawienia → Baza danych", "Download the station database in Settings → Database"))
+            } else if (mode == MapMode.STATIONS && !showLocal && stationsError) {
+                Hint(tr("Brak połączenia z btmap.pl — stacje pojawią się po powrocie internetu", "Cannot reach btmap.pl — stations will appear once you are back online"))
             }
         }
 
@@ -370,17 +398,10 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             contentAlignment = Alignment.Center,
         ) { LiveIcon(colors.accent) }
 
-        // Selected station card.
-        AnimatedVisibility(
-            selected != null,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 76.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp),
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-        ) {
-            selected?.let { site -> SiteCard(site, state, stationUrl) { selected = null } }
-        }
+    }
+
+    selected?.let { st ->
+        StationSheet(st, state.fix, app.core.api) { selected = null; mapView.invalidate() }
     }
 
     if (showTrips) {
@@ -649,46 +670,69 @@ private fun ChipButton(text: String, on: Boolean, tint: Color, onClick: () -> Un
     }
 }
 
+/** BTMap live, or the downloaded database: a two-way switch above the map. */
 @Composable
-private fun SiteCard(site: StationDb.MapSite, state: LiveState, stationUrl: (pl.btmap.core.api.Station) -> String, onClose: () -> Unit) {
-    val context = LocalContext.current
+private fun SourceSwitch(local: Boolean, localLabel: String, loading: Boolean, onChange: (Boolean) -> Unit) {
     val colors = Btmap.colors
-    val fix = state.fix
-    val dist = fix?.let { Geo.distanceMeters(it.lat, it.lng, site.lat, site.lng) }
-    val url = site.ext?.removePrefix("btsearch:")?.toLongOrNull()?.let { "https://btsearch.pl/stations/$it" }
-        ?: site.ext?.let { stationUrl(pl.btmap.core.api.Station(it, site.stationId, site.name, null, site.lat, site.lng, emptyList(), emptyList(), false)) }
-    Column(
+    Row(
         Modifier
-            .fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
+            .shadow(10.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(colors.card)
-            .border(1.dp, colors.cardBorder, RoundedCornerShape(20.dp))
-            .clickable { url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } }
-            .padding(14.dp),
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            site.mncs.sorted().forEach { mnc ->
-                val op = Operators.byPlmn(Plmn("260", "%02d".format(mnc)))
-                Text(
-                    op?.displayName ?: "260 %02d".format(mnc),
-                    Modifier
-                        .padding(end = 6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background((op?.let { colors.brand(Color(it.color)) } ?: colors.accent).copy(alpha = 0.18f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                )
+        listOf(false to "BTMap", true to localLabel).forEach { (isLocal, label) ->
+            val on = local == isLocal
+            val bg by animateColorAsState(if (on) colors.accent.copy(alpha = 0.18f) else Color.Transparent, tween(200), label = "mapSource")
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(bg)
+                    .clickable { onChange(isLocal) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!isLocal) {
+                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(if (loading && on) colors.poor else colors.good))
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) colors.accent else colors.muted)
             }
-            Spacer(Modifier.weight(1f))
-            dist?.let { Text(formatDistance(it), style = MaterialTheme.typography.labelLarge) }
-            Text("  ✕", Modifier.clickable(onClick = onClose), color = colors.muted)
         }
-        Spacer(Modifier.size(6.dp))
-        Text(site.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = colors.accent, maxLines = 3, overflow = TextOverflow.Ellipsis)
-        site.stationId?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.muted) }
     }
 }
+
+/** btmap.pl stations standing together (UKE lists each operator separately) become one dot. */
+private fun groupTowers(towers: List<pl.btmap.core.api.BtmapTower>): List<MapStation> {
+    val groups = ArrayList<MutableList<pl.btmap.core.api.BtmapTower>>()
+    for (t in towers) {
+        if (t.lat.isNaN() || t.lng.isNaN()) continue
+        val g = groups.firstOrNull { Geo.distanceMeters(it[0].lat, it[0].lng, t.lat, t.lng) <= SAME_PLACE_M }
+        if (g != null) g += t else groups += mutableListOf(t)
+    }
+    return groups.map { g ->
+        // Community stations first: they carry the most detail.
+        val sorted = g.sortedWith(compareBy({ !it.isCommunity }, { it.mainOperator?.name }))
+        MapStation(
+            key = "btmap:" + sorted.joinToString(",") { it.id },
+            lat = sorted[0].lat,
+            lng = sorted[0].lng,
+            colors = sorted.flatMap { it.operators }.map { operatorArgb(it.name, it.color).toInt() }.distinct(),
+            towers = sorted,
+        )
+    }
+}
+
+private const val SAME_PLACE_M = 40
+
+private fun StationDb.MapSite.toMapStation() = MapStation(
+    key = "db:$id",
+    lat = lat,
+    lng = lng,
+    colors = mncs.sorted().map { (Operators.byPlmn(Plmn("260", "%02d".format(it)))?.color ?: UNKNOWN_OPERATOR_COLOR).toInt() },
+    site = this,
+)
 
 // ---- osmdroid ------------------------------------------------------------------------------
 
@@ -770,12 +814,12 @@ private fun fetchMeta(apiBase: String): Pair<String, Map<String, List<CoverageLa
  * Draws stations as operator-coloured dots (fast enough for a thousand at once), the phone, and
  * the stations the SIMs are connected to: a ring, a pulse-free halo and a dashed line from the phone.
  */
-private class StationsOverlay(private val onTap: (StationDb.MapSite) -> Unit) : Overlay() {
-    @Volatile var sites: List<StationDb.MapSite> = emptyList()
+private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay() {
+    @Volatile var sites: List<MapStation> = emptyList()
     @Volatile var me: GeoPoint? = null
     @Volatile var connected: List<Connected> = emptyList()
     @Volatile var showStations = true
-    @Volatile var selectedId: Long? = null
+    @Volatile var selectedId: String? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -785,8 +829,6 @@ private class StationsOverlay(private val onTap: (StationDb.MapSite) -> Unit) : 
     private val p = Point()
     private val q = Point()
 
-    private fun colorOf(mnc: Int): Int = Operators.byPlmn(Plmn("260", "%02d".format(mnc)))?.color?.toInt() ?: 0xFF788992.toInt()
-
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow) return
         val proj: Projection = mapView.projection
@@ -795,19 +837,19 @@ private class StationsOverlay(private val onTap: (StationDb.MapSite) -> Unit) : 
 
         if (showStations) for (s in sites) {
             proj.toPixels(GeoPoint(s.lat, s.lng), p)
-            val mncs = s.mncs.sorted()
-            if (mncs.size <= 1) {
-                fill.color = colorOf(mncs.firstOrNull() ?: 0)
+            val slices = s.colors
+            if (slices.size <= 1) {
+                fill.color = slices.firstOrNull() ?: UNKNOWN_OPERATOR_COLOR.toInt()
                 canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, fill)
             } else {
                 // Shared site: one slice per operator.
-                val sweep = 360f / mncs.size
+                val sweep = 360f / slices.size
                 val box = RectF(p.x - r, p.y - r, p.x + r, p.y + r)
-                mncs.forEachIndexed { i, mnc -> fill.color = colorOf(mnc); canvas.drawArc(box, -90f + i * sweep, sweep, true, fill) }
+                slices.forEachIndexed { i, c -> fill.color = c; canvas.drawArc(box, -90f + i * sweep, sweep, true, fill) }
             }
             stroke.color = AColor.WHITE; stroke.strokeWidth = 1.5f * density
             canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, stroke)
-            if (s.id == selectedId) {
+            if (s.key == selectedId) {
                 stroke.color = AColor.WHITE; stroke.strokeWidth = 3f * density
                 canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r + 5 * density, stroke)
             }
@@ -845,7 +887,7 @@ private class StationsOverlay(private val onTap: (StationDb.MapSite) -> Unit) : 
         if (!showStations) return false
         val proj = mapView.projection
         val maxPx = 22f * mapView.resources.displayMetrics.density
-        var best: StationDb.MapSite? = null
+        var best: MapStation? = null
         var bestD = Float.MAX_VALUE
         for (s in sites) {
             proj.toPixels(GeoPoint(s.lat, s.lng), p)

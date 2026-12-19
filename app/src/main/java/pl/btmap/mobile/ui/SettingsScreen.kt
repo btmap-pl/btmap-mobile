@@ -84,6 +84,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -215,7 +216,7 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
     val dbInfo = remember(settings.database, dbState, dbVersion) { core.stations.info(settings.database) }
     val dbSummary = when (val st = dbState) {
         is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…")
-        else -> settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations") } ?: tr("nie pobrano", "not downloaded"))
+        else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations") } ?: tr("nie pobrano", "not downloaded"))
     }
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
@@ -288,7 +289,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // ---- Status ----
-        Card(Modifier.enterAnimation(1)) {
+        if (!settings.database.isDownloaded) BtmapOnlineCard(core, Modifier.enterAnimation(1)) else Card(Modifier.enterAnimation(1)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Btmap.colors.accent.copy(alpha = 0.14f)),
@@ -416,13 +417,13 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.enterAnimation(2)) {
             SourceCard(
                 title = "BTMap",
-                subtitle = tr("Stacje społeczności, bez danych z UKE", "Community stations, without UKE data"),
+                subtitle = tr("Na żywo z btmap.pl: UKE i stacje społeczności, bez pobierania", "Live from btmap.pl: UKE and community stations, nothing to download"),
                 selected = settings.database == StationSource.BTMAP,
                 modifier = Modifier.weight(1f),
             ) { onChange { it.copy(database = StationSource.BTMAP) } }
             SourceCard(
                 title = "BTSearch",
-                subtitle = tr("Baza btsearch.pl z pełnymi ID komórek", "The btsearch.pl database with full cell IDs"),
+                subtitle = tr("Pobierana na telefon, działa offline, pełne ID komórek", "Downloaded to the phone, works offline, full cell IDs"),
                 selected = settings.database == StationSource.BTSEARCH,
                 modifier = Modifier.weight(1f),
             ) { onChange { it.copy(database = StationSource.BTSEARCH) } }
@@ -454,9 +455,9 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
         SectionLabel(tr("Własna baza", "Own database"), 4)
         CustomDatabaseCard(core, Modifier.enterAnimation(4))
 
-        // ---- Schedule ----
-        SectionLabel(tr("Aktualizacja", "Updates"), 4)
-        Card(Modifier.enterAnimation(4)) {
+        // ---- Schedule (BTSearch only; BTMap is always current) ----
+        if (settings.database.isDownloaded) SectionLabel(tr("Aktualizacja", "Updates"), 4)
+        if (settings.database.isDownloaded) Card(Modifier.enterAnimation(4)) {
             Segmented(
                 options = Settings.DB_REFRESH_OPTIONS.map { (d, l) -> d to l.replace("Co ", "") },
                 selected = settings.dbRefreshDays,
@@ -468,7 +469,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
             }
         }
 
-        if (info != null && running == null) {
+        if (info != null && running == null && settings.database.isDownloaded) {
             Row(Modifier.fillMaxWidth().enterAnimation(5), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = { confirmDelete = true }) {
                     Text(tr("Usuń pobraną bazę", "Delete downloaded database"), color = Btmap.colors.bad, style = MaterialTheme.typography.labelLarge)
@@ -490,6 +491,46 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Anuluj", "Cancel")) } },
             containerColor = Btmap.colors.card,
+        )
+    }
+}
+
+/** BTMap needs no download: stations come from btmap.pl for the area being looked at. */
+@Composable
+private fun BtmapOnlineCard(core: BtmapCore, modifier: Modifier) {
+    val reachable by produceState<Boolean?>(null) {
+        value = runCatching { core.api.health(); true }.getOrDefault(false)
+    }
+    Card(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(Btmap.colors.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { DatabaseIcon(Btmap.colors.accent) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("BTMap", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    when (reachable) {
+                        null -> tr("Łączenie z btmap.pl…", "Connecting to btmap.pl…")
+                        true -> tr("Online · btmap.pl", "Online · btmap.pl")
+                        false -> tr("Brak połączenia z btmap.pl", "Cannot reach btmap.pl")
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (reachable == false) Btmap.colors.bad else Btmap.colors.muted,
+                )
+            }
+            StatusDot(
+                when (reachable) { null -> Btmap.colors.accent; true -> Btmap.colors.good; false -> Btmap.colors.bad },
+                pulsing = reachable == null,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Hint(
+            tr(
+                "Nic nie trzeba pobierać. Mapa i rozpoznawanie stacji pytają btmap.pl na bieżąco, więc zawsze widzisz najnowsze zgłoszenia i wpisy UKE. Potrzebny jest internet.",
+                "Nothing to download. The map and station lookups ask btmap.pl live, so you always see the latest submissions and UKE entries. Needs an internet connection.",
+            ),
         )
     }
 }
