@@ -177,6 +177,19 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, sims:
     val brand = colors.brand(Color(operatorArgb(op?.name, op?.color)))
     val url = "${api.baseUrl}/?station=${Uri.encode(tower.id)}"
     val title = tower.stationId ?: op?.stationIds?.firstOrNull() ?: tr("Stacja bez numeru", "Station without an ID")
+    val account = rememberAccount()
+    // Photos of a BTMap station: the main one across the top, all of them in their own tab.
+    var photosVersion by remember(base.id) { mutableIntStateOf(0) }
+    var photos by remember(base.id) { mutableStateOf<List<pl.btmap.core.api.TowerPhoto>?>(if (tower.isCommunity) null else emptyList()) }
+    LaunchedEffect(base.id, photosVersion) {
+        if (tower.isCommunity) photos = runCatching { account.photos(tower.id) }.getOrDefault(photos ?: emptyList())
+    }
+    var heroViewer by remember(base.id) { mutableStateOf(false) }
+    photos?.firstOrNull()?.let { main ->
+        PhotoHero(main, photos!!.size) { heroViewer = true }
+        Spacer(Modifier.height(16.dp))
+    }
+    if (heroViewer && !photos.isNullOrEmpty()) PhotoViewer(tower, photos!!, 0, onDismiss = { heroViewer = false }, onChanged = { photosVersion++ })
 
     Header(
         operator = op?.name ?: tr("Nieznany operator", "Unknown operator"),
@@ -222,27 +235,35 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, sims:
     val cells = cellGroups(tower, op)
     val cellCount = cells.sumOf { it.cells.size } + cells.sumOf { it.nodes.size }
     // Tabs by key, so the comments tab keeps its place whether or not cells are known.
-    val tabKeys = listOfNotNull("details", "bands", if (cellCount > 0) "cells" else null, if (tower.isCommunity) "comments" else null)
+    val tabKeys = listOfNotNull(
+        "details", "bands", if (cellCount > 0) "cells" else null,
+        if (tower.isCommunity) "photos" else null, if (tower.isCommunity) "comments" else null,
+    )
     val tabs = tabKeys.map {
-        when (it) { "details" -> tr("Szczegóły", "Details"); "bands" -> tr("Pasma", "Bands"); "cells" -> tr("Komórki", "Cells"); else -> tr("Komentarze", "Comments") }
+        when (it) {
+            "details" -> tr("Szczegóły", "Details"); "bands" -> tr("Pasma", "Bands"); "cells" -> tr("Komórki", "Cells")
+            "photos" -> tr("Zdjęcia", "Photos") + (photos?.size?.takeIf { n -> n > 0 }?.let { n -> " $n" } ?: "")
+            else -> tr("Komentarze", "Comments")
+        }
     }
     var tab by remember(base.id) { mutableIntStateOf(0) }
     if (tab > tabs.lastIndex) tab = 0
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+    // Pills that scroll sideways: five tabs do not fit a phone's width side by side.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         tabs.forEachIndexed { i, label ->
-            SegmentedButton(
-                selected = tab == i,
+            val on = tab == i
+            Surface(
                 onClick = { tab = i },
-                shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
-                icon = {},
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = colors.accent.copy(alpha = 0.18f),
-                    activeContentColor = colors.accent,
-                    inactiveContainerColor = Color.Transparent,
-                    activeBorderColor = colors.divider,
-                    inactiveBorderColor = colors.divider,
-                ),
-            ) { Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                shape = RoundedCornerShape(50),
+                color = if (on) colors.accent.copy(alpha = 0.18f) else Color.Transparent,
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (on) colors.accent else colors.divider),
+            ) {
+                Text(
+                    label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = if (on) colors.accent else MaterialTheme.colorScheme.onSurface, maxLines = 1,
+                )
+            }
         }
     }
     Spacer(Modifier.height(16.dp))
@@ -250,6 +271,7 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, sims:
         when (tabKeys.getOrNull(t)) {
             "bands" -> BandsTab(op)
             "cells" -> CellsTab(cells, brand)
+            "photos" -> PhotosTab(tower, photos) { photosVersion++ }
             "comments" -> CommentsTab(tower)
             else -> DetailsTab(tower, op, brand)
         }

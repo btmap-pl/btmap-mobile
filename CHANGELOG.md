@@ -9,6 +9,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ### Added
 - **BTMap account in the app.** Sign in with Google (Settings → BTMap account), the same account
   as on btmap.pl, with points, level and the status of your submissions.
+- **Station photos.** The main photo across the top of the station card and a Photos tab with
+  the whole gallery: swipe through full screen with the caption, author and the month taken; add
+  a photo with a caption and the month (read from the photo itself when it has it), set the main
+  photo, edit or delete your own.
 - **Contributing from the phone.** Add a station from the map (cells filled in from the network
   the phone is on), edit a BTMap station or add a UKE one to BTMap, link the eNB/gNB you are on to
   a station with one tap, report a problem, and comment with photos on the station card.

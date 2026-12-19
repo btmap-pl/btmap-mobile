@@ -36,6 +36,18 @@ data class BtmapUser(val id: String, val email: String?, val nick: String, val r
 
 data class TowerComment(val id: String, val towerId: String, val userNick: String, val text: String, val photoUrl: String?, val createdAt: String)
 
+/** A station photo: [takenAt] is the month it was taken ("2026-08"), as its author gave it. */
+data class TowerPhoto(
+    val id: String,
+    val towerId: String,
+    val userNick: String,
+    val url: String,
+    val caption: String?,
+    val createdAt: String,
+    val takenAt: String?,
+    val isMain: Boolean,
+)
+
 data class MySubmission(val id: String, val type: String, val status: String, val createdAt: String)
 
 /**
@@ -87,6 +99,29 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         request("DELETE", "/api/towers/${enc(towerId)}/comments/${enc(commentId)}")
     }
 
+    /** The station's photos, the main one first. Public: no account needed. */
+    suspend fun photos(towerId: String): List<TowerPhoto> =
+        (requestAny("GET", "/api/towers/${enc(towerId)}/photos") as? JSONArray).objects().map(::photo)
+
+    suspend fun addPhoto(towerId: String, jpeg: ByteArray, caption: String, takenAt: String?): TowerPhoto {
+        val body = JSONObject()
+            .put("imageBase64", "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
+            .put("caption", caption)
+            .put("takenAt", takenAt ?: JSONObject.NULL)
+        return photo(request("POST", "/api/towers/${enc(towerId)}/photos", body, timeoutMs = 180_000))
+    }
+
+    /** Edits the caption and the month taken (POST: Android's HTTP client has no PATCH). */
+    suspend fun editPhoto(towerId: String, photoId: String, caption: String, takenAt: String?): TowerPhoto =
+        photo(request("POST", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}", JSONObject().put("caption", caption).put("takenAt", takenAt ?: "")))
+
+    suspend fun setMainPhoto(towerId: String, photoId: String): TowerPhoto =
+        photo(request("POST", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}/main", JSONObject()))
+
+    suspend fun deletePhoto(towerId: String, photoId: String) {
+        request("DELETE", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}")
+    }
+
     suspend fun mySubmissions(): List<MySubmission> =
         (requestAny("GET", "/api/my/submissions") as? JSONArray).objects().map {
             MySubmission(it.optString("id"), it.optString("type"), it.optString("status"), it.optString("createdAt"))
@@ -123,6 +158,17 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         store.user = null
         _user.value = null
     }
+
+    private fun photo(o: JSONObject) = TowerPhoto(
+        id = o.optString("id"),
+        towerId = o.optString("towerId"),
+        userNick = o.optString("userNick"),
+        url = o.optString("url"),
+        caption = o.optString("caption").takeIf { it.isNotBlank() && it != "null" },
+        createdAt = o.optString("createdAt"),
+        takenAt = o.optString("takenAt").takeIf { it.matches(Regex("\\d{4}-\\d{2}")) },
+        isMain = o.optBoolean("isMain") || o.optInt("isMain") == 1,
+    )
 
     private fun comment(o: JSONObject) = TowerComment(
         id = o.optString("id"),
