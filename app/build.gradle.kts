@@ -3,7 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-val apiBaseUrl = providers.gradleProperty("btmap.apiBaseUrl").getOrElse("http://127.0.0.1:3001")
+val apiBaseUrl = providers.gradleProperty("btmap.apiBaseUrl").getOrElse("https://btmap.pl")
 
 // Release signing comes from ~/.gradle/gradle.properties (never from the repository):
 // BTMAP_STORE_FILE, BTMAP_STORE_PASSWORD, BTMAP_KEY_ALIAS, BTMAP_KEY_PASSWORD.

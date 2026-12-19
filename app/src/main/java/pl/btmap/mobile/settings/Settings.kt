@@ -72,6 +72,14 @@ class SettingsStore(context: Context) {
             if (_settings.value.database == StationSource.BTMAP) update { it.copy(database = StationSource.BTSEARCH) }
             prefs.edit().putBoolean("dbDefaultV2", true).apply()
         }
+        // Until BTMap was public the app pointed at a local test server (127.0.0.1 over adb), so
+        // coverage and station look-ups went nowhere on testers' phones. Those installs move to
+        // the public server once; an address set by hand to anything else is kept.
+        if (!prefs.getBoolean("apiPublicV1", false)) {
+            val url = _settings.value.apiBaseUrl
+            if (url.contains("127.0.0.1") || url.contains("localhost")) update { it.copy(apiBaseUrl = BuildConfig.API_BASE_URL) }
+            prefs.edit().putBoolean("apiPublicV1", true).apply()
+        }
     }
 
     fun update(change: (Settings) -> Settings) {

@@ -6,6 +6,12 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **BTMap is public at btmap.pl.** The app talks to `https://btmap.pl` instead of a local test
+  server, so coverage measurements (Poland, Romania and Ukraine) and the BTMap station source now
+  work on every phone. Installs still pointing at the old local address move over once; an
+  address set by hand to anything else is kept.
+
 ### Added
 - **Modem and SIM problems on screen.** The Live screen, the notification and the cell history
   show what the modem reports as wrong: emergency calls only, no service, searching, the network
