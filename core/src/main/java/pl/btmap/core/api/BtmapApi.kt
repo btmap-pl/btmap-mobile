@@ -137,7 +137,7 @@ class BtmapApi(
         return (0 until items.length()).map { parseStation(items.getJSONObject(it), null) }
     }
 
-    /** `GET /api/towers?view=map` — the stations in a box (UKE and community), as the web map shows them. */
+    /** `GET /api/towers?view=map&source=BTMAP` — BTMap's own stations in a box (no UKE records), at most 1000. */
     suspend fun towersIn(south: Double, west: Double, north: Double, east: Double, zoom: Int): List<BtmapTower> {
         val params = mapOf(
             "minLat" to "%.5f".format(java.util.Locale.ROOT, south.coerceIn(-90.0, 90.0)),
@@ -145,6 +145,7 @@ class BtmapApi(
             "minLng" to "%.5f".format(java.util.Locale.ROOT, west.coerceIn(-180.0, 180.0)),
             "maxLng" to "%.5f".format(java.util.Locale.ROOT, east.coerceIn(-180.0, 180.0)),
             "view" to "map",
+            "source" to "BTMAP",
             "zoom" to zoom.toString(),
         )
         val items = getJson("/api/towers", params).optJSONArray("items") ?: return emptyList()

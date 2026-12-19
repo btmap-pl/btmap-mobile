@@ -13,8 +13,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
   the bands per technology (new UKE entries marked) and the linked eNB/gNB and cells.
 
 ### Changed
-- **BTMap is online.** The BTMap database is no longer downloaded: the map loads the stations
-  (UKE registry and community) live from btmap.pl for the area on screen, and cells not found on
+- **BTMap is online.** The BTMap database is no longer downloaded: the map loads BTMap's own
+  stations (not the UKE registry) live from btmap.pl, up to 1000 even zoomed far out, and cells not found on
   the phone are looked up there. Only BTSearch is still downloaded; when it is, the map can switch
   to it, for example offline. The old downloaded BTMap copy is deleted to free space.
 

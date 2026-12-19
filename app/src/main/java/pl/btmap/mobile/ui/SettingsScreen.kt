@@ -417,7 +417,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.enterAnimation(2)) {
             SourceCard(
                 title = "BTMap",
-                subtitle = tr("Na żywo z btmap.pl: UKE i stacje społeczności, bez pobierania", "Live from btmap.pl: UKE and community stations, nothing to download"),
+                subtitle = tr("Na żywo z btmap.pl: stacje bazy BTMap, bez pobierania", "Live from btmap.pl: the BTMap station database, nothing to download"),
                 selected = settings.database == StationSource.BTMAP,
                 modifier = Modifier.weight(1f),
             ) { onChange { it.copy(database = StationSource.BTMAP) } }
@@ -528,8 +528,8 @@ private fun BtmapOnlineCard(core: BtmapCore, modifier: Modifier) {
         Spacer(Modifier.height(12.dp))
         Hint(
             tr(
-                "Nic nie trzeba pobierać. Mapa i rozpoznawanie stacji pytają btmap.pl na bieżąco, więc zawsze widzisz najnowsze zgłoszenia i wpisy UKE. Potrzebny jest internet.",
-                "Nothing to download. The map and station lookups ask btmap.pl live, so you always see the latest submissions and UKE entries. Needs an internet connection.",
+                "Nic nie trzeba pobierać. Mapa pokazuje stacje bazy BTMap (bez wykazu UKE) prosto z btmap.pl, a rozpoznawanie stacji pyta serwer na bieżąco, więc zawsze widzisz najnowsze zgłoszenia. Potrzebny jest internet.",
+                "Nothing to download. The map shows the BTMap station database (without the UKE registry) straight from btmap.pl, and station lookups ask the server live, so you always see the latest submissions. Needs an internet connection.",
             ),
         )
     }

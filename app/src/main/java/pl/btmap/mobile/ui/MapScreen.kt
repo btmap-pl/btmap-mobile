@@ -197,7 +197,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         loadJob = scope.launch {
             delay(if (showLocal) 250 else 400)
             zoom = mapView.zoomLevelDouble
-            if (mode != MapMode.STATIONS || zoom < MIN_STATION_ZOOM) {
+            if (mode != MapMode.STATIONS || zoom < minStationZoom(showLocal)) {
                 stationsOverlay.sites = emptyList(); loadedSites = 0; stationsError = false; mapView.invalidate(); return@launch
             }
             val box = mapView.boundingBox
@@ -376,7 +376,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             if (mode == MapMode.STATIONS && localLabel != null) {
                 SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
             }
-            if (mode == MapMode.STATIONS && zoom < MIN_STATION_ZOOM) {
+            if (mode == MapMode.STATIONS && zoom < minStationZoom(showLocal)) {
                 Hint(tr("Przybliż mapę, aby zobaczyć nadajniki", "Zoom in to see stations"))
             } else if (mode == MapMode.STATIONS && !showLocal && stationsError) {
                 Hint(tr("Brak połączenia z btmap.pl — stacje pojawią się po powrocie internetu", "Cannot reach btmap.pl — stations will appear once you are back online"))
@@ -736,7 +736,8 @@ private fun StationDb.MapSite.toMapStation() = MapStation(
 
 // ---- osmdroid ------------------------------------------------------------------------------
 
-private const val MIN_STATION_ZOOM = 11.0
+/** BTMap's own stations are few enough to show zoomed far out (the server sends at most 1000). */
+private fun minStationZoom(local: Boolean) = if (local) 11.0 else 6.0
 
 internal fun createMap(context: Context, dark: Boolean): MapView {
     Configuration.getInstance().apply {
