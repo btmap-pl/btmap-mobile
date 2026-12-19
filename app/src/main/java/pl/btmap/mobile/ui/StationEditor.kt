@@ -228,16 +228,22 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
         }
     }
 
+    // Outside Poland there is no station registry, so BTMap gives the station its own ID.
+    androidx.compose.runtime.LaunchedEffect(country, operator, step) {
+        if (step >= 1 && country != null && country != Countries.Country.PL && (stationId.isBlank() || stationId.matches(Regex("BT_(RO|UA)_\\d+")))) {
+            val node = live.firstOrNull { it.tech == "LTE" && it.nodeId.isNotEmpty() }?.nodeId
+            val number = node ?: (((lat * 1e4).toLong() * 31 + (lng * 1e4).toLong()).mod(900_000L) + 100_000L).toString()
+            stationId = "BT_${country.name}_$number"
+        }
+    }
+
     // What blocks the next step, said plainly.
     val blocker: String? = when (step) {
-        0 -> when {
-            operator == null -> tr("Wybierz operatora.", "Pick the operator.")
-            stationId.isBlank() -> tr("Podaj numer stacji.", "Enter the station ID.")
-            else -> null
-        }
+        0 -> if (operator == null) tr("Wybierz operatora.", "Pick the operator.") else null
         1 -> when {
             country == null -> tr("Pozycja musi być w Polsce, Rumunii albo na Ukrainie.", "The position must be in Poland, Romania or Ukraine.")
             city.trim().length < 3 -> tr("Podaj miejscowość.", "Enter the town.")
+            stationId.isBlank() -> tr("Wybierz punkt UKE na mapie albo wpisz numer stacji.", "Pick a UKE point on the map or enter the station ID.")
             else -> null
         }
         else -> when {
@@ -268,15 +274,21 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
         // Some phones (MIUI/HyperOS) keep a dialog window at its default size: stretch it to the screen.
         val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val background = MaterialTheme.colorScheme.background
         androidx.compose.runtime.SideEffect {
-            dialogWindow?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-            dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            dialogWindow?.apply {
+                setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                // The system keeps the content clear of the status and navigation bars and of the keyboard.
+                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.toArgbInt()))
+                setDimAmount(0f)
+            }
         }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Column(Modifier.fillMaxSize()) {
                 // Header with the step progress.
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, tr("Zamknij", "Close")) }
@@ -296,7 +308,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                     StepTitle(
                         when (step) { 0 -> tr("Czyja to stacja?", "Whose station is it?"); 1 -> tr("Gdzie stoi?", "Where is it?"); else -> tr("Jakie ma komórki?", "Which cells does it have?") },
                         when (step) {
-                            0 -> tr("Operator i numer, pod którym go znasz (np. z NetMonstera).", "The operator and the ID it goes by (e.g. from NetMonster).")
+                            0 -> tr("Wybierz sieć, do której należy stacja.", "Pick the network the station belongs to.")
                             1 -> tr("Dotknij mapy, aby postawić pinezkę, albo wybierz punkt UKE lub wieżę innego operatora.", "Tap the map to place the pin, or pick a UKE point or another operator's mast.")
                             else -> tr("Komórki, na których jest Twój telefon, są już dodane. Dotknij, aby poprawić.", "The cells your phone is on are added already. Tap one to correct it.")
                         },
@@ -317,14 +329,6 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                     }
                                     if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
-                            }
-                            Field(stationId, { stationId = it.take(40) }, tr("Numer stacji", "Station ID"))
-                            if (suggestedId != null && stationId != suggestedId) {
-                                Suggestion(tr("Użyj $suggestedId (z Twojego eNB)", "Use $suggestedId (from your eNB)")) { stationId = suggestedId }
-                            }
-                            Text(tr("Konstrukcja", "Structure"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MAST_TYPES.forEach { t -> ChoiceChip(t, mastType == t) { mastType = t } }
                             }
                         }
                         1 -> {
@@ -406,6 +410,20 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                             Field(city, { city = it }, tr("Miejscowość", "Town"))
                             Field(street, { street = it }, tr("Ulica i numer (opcjonalnie)", "Street and number (optional)"))
                             if (country == Countries.Country.PL) Picker(tr("Województwo", "Region"), province.ifEmpty { tr("Wybierz", "Pick") }, PROVINCES) { province = it }
+                            Field(
+                                stationId, { stationId = it.take(40) },
+                                if (country == Countries.Country.PL) tr("Numer stacji (z wykazu UKE)", "Station ID (from the UKE registry)") else tr("Numer stacji (nadany automatycznie)", "Station ID (assigned automatically)"),
+                            )
+                            if (country == Countries.Country.PL && stationId.isBlank()) {
+                                Text(tr("Wybierz na mapie punkt UKE swojego operatora: numer wpisze się sam.", "Pick your operator's UKE point on the map: the ID fills itself in."), style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                            }
+                            if (country == Countries.Country.PL && suggestedId != null && stationId != suggestedId) {
+                                Suggestion(tr("Użyj $suggestedId (z Twojego eNB)", "Use $suggestedId (from your eNB)")) { stationId = suggestedId }
+                            }
+                            Text(tr("Konstrukcja", "Structure"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MAST_TYPES.forEach { t -> ChoiceChip(t, mastType == t) { mastType = t } }
+                            }
                         }
                         else -> {
                             if (missingLive.isNotEmpty()) {
@@ -697,7 +715,7 @@ private fun SitePickerMap(
     val scope = rememberCoroutineScope()
     val mapView = remember {
         createMap(context, colors.isDark).apply {
-            controller.setZoom(17.0)
+            controller.setZoom(15.5)
             controller.setCenter(org.osmdroid.util.GeoPoint(lat, lng))
         }
     }
@@ -718,10 +736,13 @@ private fun SitePickerMap(
             job = scope.launch {
                 kotlinx.coroutines.delay(350)
                 if (mapView.zoomLevelDouble < 13.0) { overlay.towers = emptyList(); count = 0; mapView.invalidate(); return@launch }
+                // Three times the visible area, so nearby points are there before the map is moved.
                 val b = mapView.boundingBox
+                val dLat = b.latNorth - b.latSouth
+                val dLng = b.lonEast - b.lonWest
                 loading = true
                 val towers = try {
-                    app.core.api.towersIn(b.latSouth, b.lonWest, b.latNorth, b.lonEast, mapView.zoomLevelDouble.toInt(), source = "ALL")
+                    app.core.api.towersIn(b.latSouth - dLat, b.lonWest - dLng, b.latNorth + dLat, b.lonEast + dLng, mapView.zoomLevelDouble.toInt(), source = "ALL")
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
