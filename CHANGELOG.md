@@ -6,6 +6,15 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Privacy zone for coverage.** Measurements within 100, 200 or 300 m (Settings → Measurements)
+  of where a trip starts and of places where the phone stays over ten minutes (home, work) are
+  never sent. Every measurement waits 15 minutes on the phone before upload, so the end of a trip
+  is protected as well. The remembered places stay on the phone and can be forgotten in the
+  settings.
+- **When coverage is sent.** Every 10 min, 15 min, 30 min or 1 h, and over mobile data (4G/5G)
+  or only on Wi-Fi. Timestamps are kept on the phone and never sent.
+
 ### Changed
 - **BTMap is public at btmap.pl.** The app talks to `https://btmap.pl` instead of a local test
   server, so coverage measurements (Poland, Romania and Ukraine) and the BTMap station source now

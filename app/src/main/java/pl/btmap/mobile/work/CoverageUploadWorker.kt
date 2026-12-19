@@ -11,7 +11,10 @@ import androidx.work.WorkerParameters
 import pl.btmap.mobile.BtmapApp
 import java.util.concurrent.TimeUnit
 
-/** Sends queued coverage measurements to BTMap over any connection (a batch is a few kB), never on low battery. */
+/**
+ * Sends queued coverage measurements to BTMap at the interval from the settings, over Wi-Fi only
+ * unless mobile data is allowed, never on low battery.
+ */
 class CoverageUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as BtmapApp
@@ -29,25 +32,29 @@ class CoverageUploadWorker(context: Context, params: WorkerParameters) : Corouti
         private const val NOW = "coverage-upload-now"
 
         /** Sends the queue now, e.g. on start or when the coverage map opens. */
-        fun runNow(context: Context) {
+        fun runNow(context: Context, mobileData: Boolean = true) {
             val request = androidx.work.OneTimeWorkRequestBuilder<CoverageUploadWorker>()
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network(mobileData)).build())
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(NOW, androidx.work.ExistingWorkPolicy.KEEP, request)
         }
 
-        fun schedule(context: Context, enabled: Boolean) {
+        private fun network(mobileData: Boolean) = if (mobileData) NetworkType.CONNECTED else NetworkType.UNMETERED
+
+        /** WorkManager runs periodic work at most every 15 minutes; shorter intervals come from the running app. */
+        fun schedule(context: Context, enabled: Boolean, minutes: Int = 15, mobileData: Boolean = true) {
             val wm = WorkManager.getInstance(context)
             if (!enabled) {
                 wm.cancelUniqueWork(NAME)
                 return
             }
-            val request = PeriodicWorkRequestBuilder<CoverageUploadWorker>(15, TimeUnit.MINUTES)
+            val request = PeriodicWorkRequestBuilder<CoverageUploadWorker>(minutes.coerceAtLeast(15).toLong(), TimeUnit.MINUTES)
                 .setConstraints(
-                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build(),
+                    Constraints.Builder().setRequiredNetworkType(network(mobileData)).setRequiresBatteryNotLow(true).build(),
                 )
                 .build()
-            wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            // UPDATE: a changed interval or network choice replaces the scheduled job.
+            wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
     }
 }

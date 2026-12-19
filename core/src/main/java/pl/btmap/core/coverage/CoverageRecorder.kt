@@ -21,6 +21,8 @@ data class CoverageSample(
     val tech: String,
     val band: String,
     val rsrp: Int,
+    /** When it was measured; samples are held back for a while (see [CoverageRecorder.upload]). */
+    val timeMillis: Long = 0,
 )
 
 /**
@@ -30,8 +32,14 @@ data class CoverageSample(
  * at most once per [REPEAT_MS], which keeps the queue small and stops a parked phone from
  * dominating a cell.
  */
-class CoverageRecorder(private val file: File) {
+class CoverageRecorder(private val file: File, private val clock: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
+
+    /** Trip starts and stops: measurements near them are never uploaded. */
+    val privacy = PrivacyZones(File(file.parentFile, "coverage-private-places.json"))
+
+    /** Radius around private places, in metres (100–300). */
+    @Volatile var privacyRadiusM: Int = PrivacyZones.DEFAULT_RADIUS_M
     private val queue = ArrayList<CoverageSample>()
     private val lastRecorded = HashMap<String, Long>()
 
@@ -49,8 +57,9 @@ class CoverageRecorder(private val file: File) {
     fun record(state: LiveState) {
         val fix = state.fix ?: return
         if ((fix.accuracyMeters ?: Float.MAX_VALUE) > MAX_ACCURACY_M) return
-        if (System.currentTimeMillis() - fix.timeMillis > MAX_FIX_AGE_MS) return
-        val now = System.currentTimeMillis()
+        val now = clock()
+        if (now - fix.timeMillis > MAX_FIX_AGE_MS) return
+        if (privacy.onFix(fix.lat, fix.lng, fix.timeMillis)) runCatching { privacy.flush() }
         val added = mutableListOf<CoverageSample>()
         for (sim in state.snapshot.sims) {
             val plmn = sim.registeredPlmn ?: continue
@@ -91,7 +100,9 @@ class CoverageRecorder(private val file: File) {
                     val key = "${floor(lat / GRID_LAT).toLong()}:${floor(lng / GRID_LNG).toLong()}:$layer"
                     if (now - (lastRecorded[key] ?: 0) < REPEAT_MS) continue
                     lastRecorded[key] = now
-                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value)
+                    // Near the start of this trip: never recorded at all.
+                    if (privacy.isPrivate(lat, lng, privacyRadiusM)) continue
+                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now)
                 }
             }
         }
@@ -105,11 +116,25 @@ class CoverageRecorder(private val file: File) {
 
     /** Saves the queue so measurements survive the app being killed. */
     fun flush() {
-        val text = synchronized(lock) { encode(queue).toString() }
+        val text = synchronized(lock) { encode(queue, forDisk = true).toString() }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
         tmp.renameTo(file)
     }
+
+    /**
+     * Measurements that may leave the phone: older than [HOLD_MS], so a stop at the end of a trip
+     * is known before what was measured on the way in is sent, and not near a private place.
+     * Those near one are dropped for good.
+     */
+    private fun ready(): List<CoverageSample> = synchronized(lock) {
+        val now = clock()
+        queue.removeAll { privacy.isPrivate(it.lat, it.lng, privacyRadiusM) }
+        queue.filter { now - it.timeMillis >= HOLD_MS }
+    }
+
+    /** Measurements that will be sent once they are old enough (see [ready]). */
+    val held: Int get() = synchronized(lock) { queue.count { clock() - it.timeMillis < HOLD_MS } }
 
     /**
      * Uploads queued measurements to [apiBase] in batches of 500. Returns how many were sent;
@@ -117,8 +142,10 @@ class CoverageRecorder(private val file: File) {
      */
     suspend fun upload(apiBase: String): Int = withContext(Dispatchers.IO) {
         var sent = 0
+        val eligible = ready()
+        var offset = 0
         while (true) {
-            val batch = synchronized(lock) { queue.take(BATCH).toList() }
+            val batch = eligible.drop(offset).take(BATCH)
             if (batch.isEmpty()) break
             val conn = (URL(apiBase.trimEnd('/') + "/api/coverage").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -137,7 +164,8 @@ class CoverageRecorder(private val file: File) {
             } finally {
                 conn.disconnect()
             }
-            synchronized(lock) { repeat(batch.size.coerceAtMost(queue.size)) { queue.removeAt(0) } }
+            synchronized(lock) { queue.removeAll(batch.toSet()) }
+            offset += batch.size
             sent += batch.size
         }
         if (sent > 0) runCatching { flush() }
@@ -149,21 +177,25 @@ class CoverageRecorder(private val file: File) {
         runCatching { flush() }
     }
 
-    private fun encode(list: List<CoverageSample>) = JSONArray().apply {
+    /** The time stays on the phone ([forDisk]); the server gets no timestamps. */
+    private fun encode(list: List<CoverageSample>, forDisk: Boolean = false) = JSONArray().apply {
         list.forEach {
             put(
                 JSONObject().put("lat", Math.round(it.lat * 1e5) / 1e5).put("lng", Math.round(it.lng * 1e5) / 1e5)
-                    .put("mcc", it.mcc).put("mnc", it.mnc).put("tech", it.tech).put("band", it.band).put("rsrp", it.rsrp),
+                    .put("mcc", it.mcc).put("mnc", it.mnc).put("tech", it.tech).put("band", it.band).put("rsrp", it.rsrp)
+                    .apply { if (forDisk) put("t", it.timeMillis) },
             )
         }
     }
 
     private fun decode(text: String): List<CoverageSample> {
         val a = JSONArray(text)
+        // Queued before times were kept: held like new ones, so the privacy zones apply to them too.
+        val loadedAt = clock()
         return (0 until a.length()).mapNotNull { i ->
             runCatching {
                 val o = a.getJSONObject(i)
-                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"))
+                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"), o.optLong("t", loadedAt))
             }.getOrNull()
         }
     }
@@ -182,5 +214,7 @@ class CoverageRecorder(private val file: File) {
         private const val GAP_STEP_M = 50
         private const val MAX_QUEUE = 20_000
         private const val BATCH = 500
+        /** Held back this long, a bit more than [PrivacyZones.STAY_MS], so a stop is recognised first. */
+        const val HOLD_MS = 15 * 60_000L
     }
 }

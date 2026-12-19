@@ -1689,6 +1689,7 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         if (settings.coverageConsent == true) tr("Wysyłam anonimowe pomiary · w kolejce: $pending", "Sending anonymous measurements · queued: $pending") else tr("Udostępniaj anonimowe pomiary do wspólnej mapy", "Share anonymous measurements for the shared map"),
         settings.coverageConsent == true,
     ) { on -> onChange { it.copy(coverageConsent = on) } }
+    if (settings.coverageConsent == true) CoverageSharingSettings(settings, onChange)
     ToggleRow(
         tr("Trasa przy wyłączonym ekranie", "Route with the screen off"),
         tr("GPS co 5 s, gdy telefon jedzie — trasa bez dziur, trochę więcej baterii", "GPS every 5 s while the phone moves — a route without gaps, a little more battery"),
@@ -1706,6 +1707,51 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
             tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
     )
+}
+
+/** How coverage measurements leave the phone: network, privacy zone and upload interval. */
+@Composable
+private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val coverage = (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).core.coverage
+    var places by remember { mutableStateOf(coverage.privacy.count) }
+    Spacer(Modifier.height(6.dp))
+    ToggleRow(
+        tr("Wysyłaj przez dane komórkowe", "Send over mobile data"),
+        if (settings.coverageMobileData) tr("Przez Wi-Fi i 4G/5G · paczka to kilka kB", "Over Wi-Fi and 4G/5G · a batch is a few kB")
+        else tr("Tylko przez Wi-Fi · pomiary czekają w telefonie", "Wi-Fi only · measurements wait on the phone"),
+        settings.coverageMobileData,
+    ) { on -> onChange { it.copy(coverageMobileData = on) } }
+    Spacer(Modifier.height(14.dp))
+    Label(tr("Strefa prywatności", "Privacy zone"))
+    Segmented(
+        options = Settings.PRIVACY_OPTIONS.map { it to "$it m" },
+        selected = settings.coveragePrivacyM,
+        onSelect = { m -> onChange { it.copy(coveragePrivacyM = m) } },
+    )
+    Spacer(Modifier.height(8.dp))
+    Hint(
+        tr(
+            "Pomiary w promieniu ${settings.coveragePrivacyM} m od miejsca, w którym zaczynasz trasę, i od miejsc, gdzie telefon stoi dłużej niż 10 min (dom, praca), nigdy nie są wysyłane. Każdy pomiar czeka 15 min, zanim wyjdzie z telefonu, żeby koniec trasy też był chroniony.",
+            "Measurements within ${settings.coveragePrivacyM} m of where a trip starts and of places where the phone stays over 10 min (home, work) are never sent. Every measurement waits 15 min before it leaves the phone, so the end of a trip is protected too.",
+        ),
+    )
+    if (places > 0) {
+        Spacer(Modifier.height(8.dp))
+        ActionButton(tr("Zapomnij zapamiętane miejsca ($places)", "Forget remembered places ($places)")) {
+            coverage.privacy.clear()
+            places = 0
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Label(tr("Wysyłaj pomiary co", "Send measurements every"))
+    Segmented(
+        options = Settings.UPLOAD_OPTIONS.map { it to if (it >= 60) "${it / 60} h" else "$it min" },
+        selected = settings.coverageUploadMinutes,
+        onSelect = { m -> onChange { it.copy(coverageUploadMinutes = m) } },
+    )
+    Spacer(Modifier.height(8.dp))
+    Hint(tr("W tle Android uruchamia wysyłkę najczęściej co 15 min; częściej, gdy aplikacja działa.", "In the background Android runs uploads at most every 15 min; more often while the app runs."))
+    Spacer(Modifier.height(14.dp))
 }
 
 @Composable

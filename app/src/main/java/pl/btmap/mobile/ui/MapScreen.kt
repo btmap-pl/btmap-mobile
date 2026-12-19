@@ -168,7 +168,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val uploads by app.core.coverageUploads.collectAsStateWithLifecycle()
     LaunchedEffect(mode) {
         if (mode == MapMode.COVERAGE && app.settings.settings.value.coverageConsent == true) {
-            pl.btmap.mobile.work.CoverageUploadWorker.runNow(context)
+            pl.btmap.mobile.work.CoverageUploadWorker.runNow(context, app.settings.settings.value.coverageMobileData)
         }
     }
     LaunchedEffect(apiBase, mode, uploads) {

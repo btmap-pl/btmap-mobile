@@ -20,6 +20,9 @@ import pl.btmap.core.model.SimState
 import pl.btmap.core.radio.Bands
 
 class CoverageRecorderTest {
+    /** These tests are about recording; the privacy zone around the start has its own tests. */
+    private fun CoverageRecorder.noPrivacy() = apply { privacyRadiusM = 0 }
+
     @get:Rule val tmp = TemporaryFolder()
 
     private val plus = Plmn("260", "01")
@@ -45,7 +48,7 @@ class CoverageRecorderTest {
 
     @Test
     fun `records every measured band once per cell`() {
-        val rec = CoverageRecorder(tmp.newFile("q.json"))
+        val rec = CoverageRecorder(tmp.newFile("q.json")).noPrivacy()
         val s = state(10f, carrier(1355, -100, true), carrier(3526, -105, false, age = 2_000), carrier(6300, null, false))
         rec.record(s)
         rec.record(s)
@@ -54,7 +57,7 @@ class CoverageRecorderTest {
 
     @Test
     fun `skips imprecise fixes and stale scell values`() {
-        val rec = CoverageRecorder(tmp.newFile("q.json"))
+        val rec = CoverageRecorder(tmp.newFile("q.json")).noPrivacy()
         rec.record(state(200f, carrier(1355, -100, true)))
         rec.record(state(10f, carrier(3526, -105, false, age = 40_000)))
         assertEquals(0, rec.pending)
@@ -63,13 +66,13 @@ class CoverageRecorderTest {
     @Test
     fun `queue survives a restart`() {
         val f = tmp.newFile("q.json")
-        CoverageRecorder(f).apply { record(state(10f, carrier(1355, -100, true))); flush() }
+        CoverageRecorder(f).noPrivacy().apply { record(state(10f, carrier(1355, -100, true))); flush() }
         assertEquals(1, CoverageRecorder(f).pending)
     }
 
     @Test
     fun `bridges a short gap along a drive`() {
-        val rec = CoverageRecorder(tmp.newFile("q.json"))
+        val rec = CoverageRecorder(tmp.newFile("q.json")).noPrivacy()
         rec.record(state(10f, carrier(1355, -90, true)))
         // ~440 m further north: every grid row from 52.419 to 52.423 gets a reading, none skipped.
         rec.record(state(10f, carrier(1355, -110, true), lat = 52.4232))
@@ -78,7 +81,7 @@ class CoverageRecorderTest {
 
     @Test
     fun `does not bridge a jump`() {
-        val rec = CoverageRecorder(tmp.newFile("q.json"))
+        val rec = CoverageRecorder(tmp.newFile("q.json")).noPrivacy()
         rec.record(state(10f, carrier(1355, -90, true)))
         rec.record(state(10f, carrier(1355, -110, true), lat = 52.4392)) // ~2.2 km
         assertEquals(2, rec.pending)

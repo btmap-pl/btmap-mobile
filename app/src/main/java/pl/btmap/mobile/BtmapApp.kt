@@ -28,10 +28,12 @@ class BtmapApp : Application() {
         scope.launch { settings.settings.map { it.language }.distinctUntilChanged().collect(Lang::apply) }
     }
 
-    private fun isOnline(): Boolean {
+    /** Online, and on Wi-Fi (an unmetered network) unless uploads over mobile data are allowed. */
+    private fun canUpload(mobileData: Boolean): Boolean {
         val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
+        return mobileData || caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     val settings: SettingsStore by lazy { SettingsStore(this) }
@@ -46,25 +48,36 @@ class BtmapApp : Application() {
 
     /** Keeps the core in sync with settings that affect it. */
     private fun applySettings(core: BtmapCore) {
-        // Coverage uploads from the running app (MIUI often holds back background jobs): every two
-        // minutes when something is queued, over Wi-Fi or mobile data (a batch is a few kB).
+        // Coverage uploads from the running app (MIUI often holds back background jobs), at the
+        // interval chosen in the settings, over mobile data only when that is allowed.
         scope.launch {
             delay(5_000)
+            var lastUpload = 0L
             while (true) {
                 val s = settings.settings.value
-                if (s.coverageConsent == true && core.coverage.pending > 0 && isOnline()) {
+                val due = System.currentTimeMillis() - lastUpload >= s.coverageUploadMinutes * 60_000L
+                if (due && s.coverageConsent == true && core.coverage.pending > 0 && canUpload(s.coverageMobileData)) {
                     val sent = runCatching { core.coverage.upload(s.apiBaseUrl) }.getOrDefault(0)
                     core.coverageUploaded(sent)
+                    lastUpload = System.currentTimeMillis()
                 }
-                delay(120_000)
+                delay(60_000)
             }
+        }
+        scope.launch {
+            settings.settings.map { it.coveragePrivacyM }.distinctUntilChanged().collect { core.coverage.privacyRadiusM = it }
+        }
+        // The background job follows the interval and the mobile data choice.
+        scope.launch {
+            settings.settings.map { Triple(it.coverageConsent == true, it.coverageUploadMinutes, it.coverageMobileData) }
+                .distinctUntilChanged()
+                .collect { (on, minutes, mobileData) -> CoverageUploadWorker.schedule(this@BtmapApp, on, minutes, mobileData) }
         }
         // Coverage map: record and upload only with the user's consent.
         scope.launch {
             settings.settings.map { it.coverageConsent == true }.distinctUntilChanged().collect { on ->
                 core.coverageEnabled = on
-                CoverageUploadWorker.schedule(this@BtmapApp, on)
-                if (on) CoverageUploadWorker.runNow(this@BtmapApp)
+                if (on) CoverageUploadWorker.runNow(this@BtmapApp, settings.settings.value.coverageMobileData)
                 if (!on) withContext(Dispatchers.IO) { core.coverage.clear() }
             }
         }

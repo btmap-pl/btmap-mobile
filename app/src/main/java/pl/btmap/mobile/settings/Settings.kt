@@ -47,9 +47,17 @@ data class Settings(
     val routeScreenOff: Boolean = true,
     /** Sharing coverage measurements: null = not asked yet. */
     val coverageConsent: Boolean? = null,
+    /** Coverage uploads over mobile data (4G/5G) too, not only Wi-Fi. */
+    val coverageMobileData: Boolean = true,
+    /** Measurements within this radius of a trip start or a long stop are never sent (100–300 m). */
+    val coveragePrivacyM: Int = 100,
+    /** How often queued measurements are sent, in minutes (10 min – 1 h). */
+    val coverageUploadMinutes: Int = 10,
 ) {
     companion object {
         val REFRESH_OPTIONS = listOf(1_000L, 2_000L, 5_000L)
+        val PRIVACY_OPTIONS = listOf(100, 200, 300)
+        val UPLOAD_OPTIONS = listOf(10, 15, 30, 60)
         val DB_REFRESH_OPTIONS: List<Pair<Int, String>>
             get() = listOf(
                 1 to tr("Codziennie", "Daily"), 7 to tr("Co tydzień", "Weekly"),
@@ -111,6 +119,9 @@ class SettingsStore(context: Context) {
             modemOnLive = prefs.getBoolean("modemOnLive", d.modemOnLive),
             routeScreenOff = prefs.getBoolean("routeScreenOff", d.routeScreenOff),
             coverageConsent = if (prefs.contains("coverageConsent")) prefs.getBoolean("coverageConsent", false) else null,
+            coverageMobileData = prefs.getBoolean("coverageMobileData", d.coverageMobileData),
+            coveragePrivacyM = prefs.getInt("coveragePrivacyM", d.coveragePrivacyM).takeIf { it in Settings.PRIVACY_OPTIONS } ?: d.coveragePrivacyM,
+            coverageUploadMinutes = prefs.getInt("coverageUploadMinutes", d.coverageUploadMinutes).takeIf { it in Settings.UPLOAD_OPTIONS } ?: d.coverageUploadMinutes,
         )
     }
 
@@ -134,6 +145,9 @@ class SettingsStore(context: Context) {
             .putBoolean("rootEnabled", s.rootEnabled)
             .putBoolean("modemOnLive", s.modemOnLive)
             .putBoolean("routeScreenOff", s.routeScreenOff)
+            .putBoolean("coverageMobileData", s.coverageMobileData)
+            .putInt("coveragePrivacyM", s.coveragePrivacyM)
+            .putInt("coverageUploadMinutes", s.coverageUploadMinutes)
             .apply { if (s.coverageConsent == null) remove("coverageConsent") else putBoolean("coverageConsent", s.coverageConsent) }
             .apply()
     }
