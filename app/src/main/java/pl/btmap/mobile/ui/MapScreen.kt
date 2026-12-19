@@ -183,6 +183,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     // Coverage filter list: on opening the coverage map, send this phone's queued measurements
     // first, and reload whenever an upload lands.
     val uploads by app.core.coverageUploads.collectAsStateWithLifecycle()
+    val currentSettings by app.settings.settings.collectAsStateWithLifecycle()
     LaunchedEffect(mode) {
         if (mode == MapMode.COVERAGE && app.settings.settings.value.coverageConsent == true) {
             pl.btmap.mobile.work.CoverageUploadWorker.runNow(context, app.settings.settings.value.coverageMobileData)
@@ -359,7 +360,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                             style = MaterialTheme.typography.bodySmall, color = colors.muted,
                         )
                     }
-                    val consent = app.settings.settings.value.coverageConsent == true
+                    val consent = currentSettings.coverageConsent == true
                     val pending = remember(uploads, state.snapshot.timestampMillis) { app.core.coverage.pending }
                     Text(
                         when {

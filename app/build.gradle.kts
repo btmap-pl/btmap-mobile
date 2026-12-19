@@ -15,11 +15,27 @@ android {
 
     defaultConfig {
         applicationId = "pl.btmap.mobile"
-        minSdk = 31
+        minSdk = 28
         targetSdk = 35
         versionCode = 20
         versionName = "0.1.0-beta.19"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+    }
+
+    // One code base, two APKs: "modern" for Android 12+ (the full feature set) and "legacy" for
+    // Android 9-11, where the newer telephony APIs are skipped at runtime. Same package, so a phone
+    // upgrades from one to the other.
+    flavorDimensions += "android"
+    productFlavors {
+        create("modern") {
+            dimension = "android"
+            minSdk = 31
+        }
+        create("legacy") {
+            dimension = "android"
+            minSdk = 28
+            versionNameSuffix = "-legacy"
+        }
     }
 
     signingConfigs {

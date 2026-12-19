@@ -67,6 +67,11 @@ object ModemCapture {
     }
 
     private fun create(context: Context, name: String, mime: String): Uri? {
+        // Android 9 has no MediaStore Downloads collection: the app's own Downloads folder instead.
+        if (Build.VERSION.SDK_INT < 29) {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return null
+            return Uri.fromFile(java.io.File(dir, name).apply { createNewFile() })
+        }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mime)

@@ -12,7 +12,6 @@ import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -101,7 +100,9 @@ class CellMonitor(
             }
         }
         trySend(current())
-        subscriptions.addOnSubscriptionsChangedListener(executor, listener)
+        // Android 9-10 take the listener without an executor (it runs on this, the main, thread).
+        if (android.os.Build.VERSION.SDK_INT >= 30) subscriptions.addOnSubscriptionsChangedListener(executor, listener)
+        else @Suppress("DEPRECATION") subscriptions.addOnSubscriptionsChangedListener(listener)
         awaitClose { subscriptions.removeOnSubscriptionsChangedListener(listener) }
     }
         // Before Android 14 the listener's constructor creates a Handler on the current thread and
@@ -113,7 +114,8 @@ class CellMonitor(
     private class Inputs {
         var cellInfo: List<CellInfo> = emptyList()
         var signal: SignalStrength? = null
-        var display: TelephonyDisplayInfo? = null
+        /** TelephonyDisplayInfo.overrideNetworkType (Android 11+); null before. A plain number, so older systems never load the class. */
+        var display: Int? = null
         var service: ServiceState? = null
         var error: String? = null
     }
@@ -129,43 +131,30 @@ class CellMonitor(
             trySend(state)
         }
 
-        val callback = object : TelephonyCallback(),
-            TelephonyCallback.CellInfoListener,
-            TelephonyCallback.SignalStrengthsListener,
-            TelephonyCallback.DisplayInfoListener,
-            TelephonyCallback.ServiceStateListener {
-            override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {
-                synchronized(lock) { inputs.cellInfo = cellInfo.toList() }
-                publish()
-            }
+        val onCellInfo: (List<CellInfo>) -> Unit = { synchronized(lock) { inputs.cellInfo = it }; publish() }
+        val onSignal: (SignalStrength) -> Unit = { synchronized(lock) { inputs.signal = it }; publish() }
+        val onDisplay: (Int) -> Unit = { synchronized(lock) { inputs.display = it }; publish() }
+        val onService: (ServiceState) -> Unit = { synchronized(lock) { inputs.service = it }; publish() }
 
-            override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
-                synchronized(lock) { inputs.signal = signalStrength }
-                publish()
-            }
-
-            override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
-                synchronized(lock) { inputs.display = telephonyDisplayInfo }
-                publish()
-            }
-
-            override fun onServiceStateChanged(serviceState: ServiceState) {
-                synchronized(lock) { inputs.service = serviceState }
-                publish()
-            }
-        }
-
-        try {
-            tm.registerTelephonyCallback(executor, callback)
+        // Android 12+: TelephonyCallback. Older: PhoneStateListener, which needs a Looper thread.
+        val unregister: () -> Unit = try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) TelephonyListeners.registerCallback(tm, executor, onCellInfo, onSignal, onDisplay, onService)
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { TelephonyListeners.registerLegacy(tm, onCellInfo, onSignal, onService) }
         } catch (e: SecurityException) {
             synchronized(lock) { inputs.error = "Brak uprawnień: ${e.message}" }
             publish()
+            ({})
         }
 
         val poller = launch {
             while (isActive) {
                 try {
-                    tm.requestCellInfoUpdate(executor, object : TelephonyManager.CellInfoCallback() {
+                    if (android.os.Build.VERSION.SDK_INT < 29) {
+                        // No on-demand refresh before Android 10: read the last known cells.
+                        val cells = tm.allCellInfo.orEmpty()
+                        synchronized(lock) { inputs.cellInfo = cells; inputs.error = null }
+                        publish()
+                    } else tm.requestCellInfoUpdate(executor, object : TelephonyManager.CellInfoCallback() {
                         override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
                             synchronized(lock) {
                                 inputs.cellInfo = cellInfo.toList()
@@ -191,14 +180,15 @@ class CellMonitor(
 
         awaitClose {
             poller.cancel()
-            runCatching { tm.unregisterTelephonyCallback(callback) }
+            runCatching { unregister() }
         }
     }.conflate()
 
     @SuppressLint("MissingPermission")
     private fun buildState(sub: SubscriptionInfo, tm: TelephonyManager, inputs: Inputs): SimState {
         val registeredPlmn = Plmn.parse(runCatching { tm.networkOperator }.getOrNull())
-        val simPlmn = Plmn.of(sub.mccString, sub.mncString)
+        val simPlmn = if (android.os.Build.VERSION.SDK_INT >= 29) Plmn.of(sub.mccString, sub.mncString)
+        else @Suppress("DEPRECATION") Plmn.of(sub.mcc.toString().padStart(3, '0'), sub.mnc.toString().padStart(2, '0'))
 
         val bandwidths = inputs.service?.cellBandwidths?.filter { it > 0 }.orEmpty()
         val plmn = registeredPlmn ?: simPlmn
@@ -280,18 +270,8 @@ class CellMonitor(
             ServiceState.STATE_POWER_OFF -> NetworkStatus.Service.POWER_OFF
             else -> NetworkStatus.Service.UNKNOWN
         }
-        val registrations = service?.networkRegistrationInfoList.orEmpty()
-            .filter { it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN }
-            .map {
-                NetworkStatus.Registration(
-                    cs = (it.domain and NetworkRegistrationInfo.DOMAIN_CS) != 0,
-                    ps = (it.domain and NetworkRegistrationInfo.DOMAIN_PS) != 0,
-                    registered = it.isRegistered,
-                    searching = it.isSearching,
-                    rejectCause = it.rejectCause,
-                    emergency = NetworkRegistrationInfo.SERVICE_TYPE_EMERGENCY in it.availableServices,
-                )
-            }
+        // Per-domain registration (rejects, emergency only) is known from Android 11.
+        val registrations = if (android.os.Build.VERSION.SDK_INT >= 30 && service != null) registrationsOf(service) else emptyList()
         return NetworkStatus.Input(
             sim = sim,
             service = state,
@@ -299,9 +279,28 @@ class CellMonitor(
             isDataSim = isDataSim,
             roaming = service?.roaming ?: false,
             dataEnabled = runCatching { tm.isDataEnabled }.getOrNull(),
-            dataRoamingEnabled = runCatching { tm.isDataRoamingEnabled }.getOrNull(),
+            dataRoamingEnabled = if (android.os.Build.VERSION.SDK_INT >= 29) runCatching { tm.isDataRoamingEnabled }.getOrNull() else null,
         )
     }
+
+    @androidx.annotation.RequiresApi(30)
+    private fun registrationsOf(service: ServiceState): List<NetworkStatus.Registration> =
+        service.networkRegistrationInfoList
+            .filter { it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN }
+            .map {
+                NetworkStatus.Registration(
+                    cs = (it.domain and NetworkRegistrationInfo.DOMAIN_CS) != 0,
+                    ps = (it.domain and NetworkRegistrationInfo.DOMAIN_PS) != 0,
+                    registered = it.isRegistered,
+                    searching = it.isSearching,
+                    rejectCause = rejectCauseOf(it),
+                    emergency = NetworkRegistrationInfo.SERVICE_TYPE_EMERGENCY in it.availableServices,
+                )
+            }
+
+    /** Public from Android 15, present (hidden) before; missing on some builds. */
+    @SuppressLint("NewApi")
+    private fun rejectCauseOf(info: NetworkRegistrationInfo): Int = runCatching { info.rejectCause }.getOrDefault(0)
 
     /**
      * MIUI/MediaTek report SNR (and CQI) as 0 in CellInfo but give the real values in SignalStrength,
@@ -309,6 +308,7 @@ class CellMonitor(
      */
     private fun withRegistrySignal(cell: Cell, signal: SignalStrength?): Cell {
         signal ?: return cell
+        if (android.os.Build.VERSION.SDK_INT < 29) return cell
         return when (cell.rat) {
             Rat.LTE -> {
                 val lte = signal.getCellSignalStrengths(android.telephony.CellSignalStrengthLte::class.java).firstOrNull() ?: return cell
@@ -377,12 +377,14 @@ class CellMonitor(
     private fun withNsaLeg(
         cells: List<Cell>,
         signal: SignalStrength?,
-        display: TelephonyDisplayInfo?,
+        display: Int?,
         plmn: Plmn?,
     ): List<Cell> {
         if (cells.any { it.rat == Rat.NR && it.role != CellRole.NEIGHBOUR }) return cells
-        val nsa = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA ||
-            display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED
+        // 5G (and its signal classes) exists from Android 10.
+        if (android.os.Build.VERSION.SDK_INT < 29) return cells
+        val nsa = display == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA ||
+            display == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED
         val nrSignal = signal?.getCellSignalStrengths(CellSignalStrengthNr::class.java)?.firstOrNull()
             ?.let(CellInfoParser::nrSignal)?.takeIf { it.ssRsrp != null || it.csiRsrp != null }
         if (nrSignal == null) {
@@ -408,18 +410,20 @@ class CellMonitor(
         return cells.filterNot { it === neighbour } + leg
     }
 
-    private fun networkMode(cells: List<Cell>, display: TelephonyDisplayInfo?, bandwidths: List<Int>, dataRat: Rat?): NetworkMode =
+    private fun networkMode(cells: List<Cell>, display: Int?, bandwidths: List<Int>, dataRat: Rat?): NetworkMode =
         ServingRat.mode(
             primaryRat = cells.firstOrNull { it.role == CellRole.PRIMARY }?.rat,
             dataRat = dataRat,
-            overrideNsa = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
-            overrideAdvanced = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED,
-            overrideLteCa = display?.overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA,
+            overrideNsa = display == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+            overrideAdvanced = display == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED,
+            overrideLteCa = display == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA,
             bandwidthCount = bandwidths.size,
         )
 
     /** The technology the phone is registered on for mobile data: NR means 5G SA; null when not registered. */
     private fun dataRat(service: ServiceState): Rat? {
+        // The data registration is public from Android 11; before, the cells decide.
+        if (android.os.Build.VERSION.SDK_INT < 30) return null
         val ps = service.networkRegistrationInfoList.firstOrNull {
             it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN &&
                 (it.domain and NetworkRegistrationInfo.DOMAIN_PS) != 0 && it.isRegistered

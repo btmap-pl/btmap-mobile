@@ -36,13 +36,19 @@ internal object CellInfoParser {
      */
     fun Int.rsrpOrNull(): Int? = orNull()?.takeIf { it in -156 until -44 }
 
-    fun parse(info: CellInfo): Cell? = when (info) {
-        is CellInfoLte -> lte(info)
-        is CellInfoNr -> nr(info)
-        is CellInfoWcdma -> wcdma(info)
-        is CellInfoGsm -> gsm(info)
+    fun parse(info: CellInfo): Cell? = when {
+        info is CellInfoLte -> lte(info)
+        info is CellInfoWcdma -> wcdma(info)
+        info is CellInfoGsm -> gsm(info)
+        // 5G cells exist from Android 10; the class is not even looked at before.
+        Build.VERSION.SDK_INT >= 29 && info is CellInfoNr -> nr(info)
         else -> null // CDMA / TD-SCDMA are not used in our region.
     }
+
+    /** When the modem measured the cell (elapsed realtime, ns); the millisecond getter is Android 11+. */
+    @Suppress("DEPRECATION")
+    private fun stamp(info: CellInfo): Long =
+        if (Build.VERSION.SDK_INT >= 30) info.timestampMillis * 1_000_000 else info.timeStamp
 
     private fun role(info: CellInfo): CellRole = when (info.cellConnectionStatus) {
         CellInfo.CONNECTION_PRIMARY_SERVING -> CellRole.PRIMARY
@@ -74,7 +80,7 @@ internal object CellInfoParser {
                 operatorAlpha = id.operatorAlphaLong?.toString(),
             ),
             signal = CellSignal(
-                rssi = s.rssi.orNull(),
+                rssi = if (Build.VERSION.SDK_INT >= 29) s.rssi.orNull() else null,
                 rsrp = s.rsrp.rsrpOrNull(),
                 rsrq = s.rsrq.orNull(),
                 snr = s.rssnr.orNull(),
@@ -84,10 +90,11 @@ internal object CellInfoParser {
             ),
             role = role(info),
             taDistanceMeters = CellMath.lteTaMeters(ta),
-            timestampNanos = info.timestampMillis * 1_000_000,
+            timestampNanos = stamp(info),
         )
     }
 
+    @androidx.annotation.RequiresApi(29)
     private fun nr(info: CellInfoNr): Cell {
         val id = info.cellIdentity as CellIdentityNr
         val s = info.cellSignalStrength as CellSignalStrengthNr
@@ -113,10 +120,11 @@ internal object CellInfoParser {
             signal = nrSignal(s, taMicros),
             role = role(info),
             taDistanceMeters = CellMath.nrTaMeters(taMicros),
-            timestampNanos = info.timestampMillis * 1_000_000,
+            timestampNanos = stamp(info),
         )
     }
 
+    @androidx.annotation.RequiresApi(29)
     fun nrSignal(s: CellSignalStrengthNr, taMicros: Int? = null) = CellSignal(
         ssRsrp = s.ssRsrp.rsrpOrNull(),
         ssRsrq = s.ssRsrq.orNull(),
@@ -149,12 +157,12 @@ internal object CellInfoParser {
             ),
             signal = CellSignal(
                 rscp = s.dbm.orNull(),
-                ecno = s.ecNo.orNull(),
+                ecno = if (Build.VERSION.SDK_INT >= 30) s.ecNo.orNull() else null,
                 level = s.level,
             ),
             role = role(info),
             taDistanceMeters = null,
-            timestampNanos = info.timestampMillis * 1_000_000,
+            timestampNanos = stamp(info),
         )
     }
 
@@ -178,13 +186,13 @@ internal object CellInfoParser {
             ),
             signal = CellSignal(
                 rssi = s.dbm.orNull(),
-                ber = s.bitErrorRate.orNull(),
+                ber = if (Build.VERSION.SDK_INT >= 29) s.bitErrorRate.orNull() else null,
                 timingAdvance = ta,
                 level = s.level,
             ),
             role = role(info),
             taDistanceMeters = CellMath.gsmTaMeters(ta),
-            timestampNanos = info.timestampMillis * 1_000_000,
+            timestampNanos = stamp(info),
         )
     }
 }
