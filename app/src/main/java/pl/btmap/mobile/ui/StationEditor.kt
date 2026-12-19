@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -207,6 +211,8 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     var sourceId by remember { mutableStateOf(tower?.id) }
     var busy by remember { mutableStateOf(false) }
     var geocoding by remember { mutableStateOf(false) }
+    // The address follows the pin until the user types it; an edited station keeps its own.
+    var addressByHand by remember { mutableStateOf(tower != null) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf<String?>(null) }
 
@@ -216,16 +222,17 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     // Plus numbers its sites after the eNB ("BT10374" is eNB 10374): offer it.
     val suggestedId = if (operator == "Plus") live.firstOrNull { it.tech == "LTE" && it.nodeId.isNotEmpty() }?.nodeId?.let { "BT$it" } else null
 
-    fun fillAddress() {
-        geocoding = true; error = null
-        scope.launch {
-            val found = reverseGeocode(lat, lng)
-            geocoding = false
-            if (found == null) { error = tr("Nie udało się znaleźć adresu dla tej pozycji.", "No address found for this position."); return@launch }
-            found.city?.let { city = it }
-            street = found.street.orEmpty()
-            found.province?.let { p -> PROVINCES.firstOrNull { it.equals(p, ignoreCase = true) }?.let { province = it } }
-        }
+    androidx.compose.runtime.LaunchedEffect(lat, lng, step, addressByHand) {
+        if (step != 1 || addressByHand) return@LaunchedEffect
+        // Settle first (the pin moves while dragging), and keep to Nominatim's one request a second.
+        kotlinx.coroutines.delay(900)
+        geocoding = true
+        val found = reverseGeocode(lat, lng)
+        geocoding = false
+        if (found == null || addressByHand) return@LaunchedEffect
+        found.city?.let { city = it }
+        street = found.street.orEmpty()
+        found.province?.let { p -> PROVINCES.firstOrNull { it.equals(p, ignoreCase = true) }?.let { province = it } }
     }
 
     // Outside Poland there is no station registry, so BTMap gives the station its own ID.
@@ -274,21 +281,14 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        // Some phones (MIUI/HyperOS) keep a dialog window at its default size: stretch it to the screen.
-        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        val background = MaterialTheme.colorScheme.background
-        androidx.compose.runtime.SideEffect {
-            dialogWindow?.apply {
-                setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-                // The system keeps the content clear of the status and navigation bars and of the keyboard.
-                setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background.toArgbInt()))
-                setDimAmount(0f)
-            }
-        }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize()) {
+    androidx.activity.compose.BackHandler(onBack = { if (step > 0) step-- else onDismiss() })
+    run {
+        Surface(
+            // Swallow touches so nothing underneath (the map, the tab bar) reacts.
+            Modifier.fillMaxSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            color = MaterialTheme.colorScheme.background,
+        ) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 // Header with the step progress.
                 Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, tr("Zamknij", "Close")) }
@@ -309,7 +309,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         when (step) { 0 -> tr("Czyja to stacja?", "Whose station is it?"); 1 -> tr("Gdzie stoi?", "Where is it?"); else -> tr("Jakie ma komórki?", "Which cells does it have?") },
                         when (step) {
                             0 -> tr("Wybierz sieć, do której należy stacja.", "Pick the network the station belongs to.")
-                            1 -> tr("Dotknij mapy, aby postawić pinezkę, albo wybierz punkt UKE lub wieżę innego operatora.", "Tap the map to place the pin, or pick a UKE point or another operator's mast.")
+                            1 -> tr("Dotknij mapy, aby postawić pinezkę, albo wybierz punkt UKE lub wieżę innego operatora. Adres uzupełni się sam.", "Tap the map to place the pin, or pick a UKE point or another operator's mast. The address fills itself in.")
                             else -> tr("Komórki, na których jest Twój telefon, są już dodane. Dotknij, aby poprawić.", "The cells your phone is on are added already. Tap one to correct it.")
                         },
                     )
@@ -336,14 +336,15 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                 lat, lng, operator, picked?.id,
                                 onPick = { la, ln ->
                                     lat = la; lng = ln
+                                    addressByHand = false
                                     if (!editing) { picked = null; sourceId = null }
                                 },
                                 onTower = { t ->
                                     lat = t.lat; lng = t.lng
                                     picked = t
-                                    val parts = t.address.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                                    parts.firstOrNull()?.let { city = it }
-                                    street = parts.drop(1).joinToString(", ")
+                                    // UKE addresses are terse ("Piotrowice, 392"): the street comes from the map.
+                                    t.address.split(',').map { it.trim() }.firstOrNull { it.isNotEmpty() }?.let { city = it }
+                                    addressByHand = false
                                     t.province?.let { p -> PROVINCES.firstOrNull { it.equals(p, ignoreCase = true) }?.let { province = it } }
                                     t.mastType?.let { mastType = it }
                                     if (!editing && t.mainOperator?.name == operator) {
@@ -395,20 +396,23 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                         }
                                     }
                                     Spacer(Modifier.height(14.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        if (fix != null) FilledTonalButton(
-                                            onClick = { lat = fix.lat; lng = fix.lng },
-                                            shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
-                                        ) { Text(fix.accuracyMeters?.let { tr("Moja pozycja ±${it.toInt()} m", "My position ±${it.toInt()} m") } ?: tr("Moja pozycja", "My position"), maxLines = 1) }
-                                        Button(onClick = { fillAddress() }, enabled = !geocoding, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
-                                            if (geocoding) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
-                                            else Text(tr("Uzupełnij adres", "Fill in address"), maxLines = 1)
-                                        }
+                                    if (fix != null) FilledTonalButton(
+                                        onClick = { lat = fix.lat; lng = fix.lng; addressByHand = false },
+                                        shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(fix.accuracyMeters?.let { tr("Ustaw na mojej pozycji (±${it.toInt()} m)", "Set to my position (±${it.toInt()} m)") } ?: tr("Ustaw na mojej pozycji", "Set to my position"), maxLines = 1)
                                     }
                                 }
                             }
-                            Field(city, { city = it }, tr("Miejscowość", "Town"))
-                            Field(street, { street = it }, tr("Ulica i numer (opcjonalnie)", "Street and number (optional)"))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr("Adres", "Address"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                if (geocoding) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else if (!addressByHand) Text(tr("z mapy OpenStreetMap", "from OpenStreetMap"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                            }
+                            Field(city, { city = it; addressByHand = true }, tr("Miejscowość", "Town"))
+                            Field(street, { street = it; addressByHand = true }, tr("Ulica i numer", "Street and number"))
                             if (country == Countries.Country.PL) Picker(tr("Województwo", "Region"), province.ifEmpty { tr("Wybierz", "Pick") }, PROVINCES) { province = it }
                             Field(
                                 stationId, { stationId = it.take(40) },
@@ -873,4 +877,18 @@ private class PickerOverlay(private val density: Float) : org.osmdroid.views.ove
         mapView.invalidate()
         return true
     }
+}
+
+/**
+ * The station form opens over the whole app (tab bar included), drawn by the app shell in the
+ * main window, which handles the system bars and the keyboard like every other screen.
+ */
+internal object EditorHost {
+    var request by mutableStateOf<EditorStart?>(null)
+        private set
+    private var onDone: (String) -> Unit = {}
+
+    fun open(start: EditorStart, done: (String) -> Unit = {}) { onDone = done; request = start }
+    fun close() { request = null }
+    fun finish(status: String) { request = null; onDone(status) }
 }

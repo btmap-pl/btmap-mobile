@@ -173,6 +173,18 @@ fun AppShell(
             if (m3) M3NavigationBar(tabs, current = tab, onSelect = { tab = it })
             else BottomBar(tabs, current = tab, onSelect = { tab = it })
         }
+        // The station form, over everything.
+        AnimatedVisibility(
+            visible = EditorHost.request != null,
+            enter = slideInVertically(tween(320)) { it / 3 } + fadeIn(tween(240)),
+            exit = slideOutVertically(tween(260)) { it / 3 } + fadeOut(tween(200)),
+        ) {
+            EditorHost.request?.let { start ->
+                androidx.compose.runtime.key(start) {
+                    StationEditor(start, state.snapshot.sims, state.fix, onDismiss = EditorHost::close, onDone = EditorHost::finish)
+                }
+            }
+        }
     }
 }
 

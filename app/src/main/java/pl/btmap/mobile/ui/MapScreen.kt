@@ -130,7 +130,6 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     var version by remember { mutableStateOf("0") }
     var selected by remember { mutableStateOf<MapStation?>(null) }
     val account = app.account
-    var editor by remember { mutableStateOf<EditorStart?>(null) }
     var askSignIn by remember { mutableStateOf<EditorStart?>(null) }
     var zoom by remember { mutableStateOf(13.0) }
     var loadedSites by remember { mutableStateOf(0) }
@@ -403,7 +402,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 onClick = {
                     val c = mapView.mapCenter
                     val start = EditorStart(state.fix?.lat ?: c.latitude, state.fix?.lng ?: c.longitude, preferredOperator(state.snapshot.sims))
-                    if (account.isSignedIn) editor = start else askSignIn = start
+                    if (account.isSignedIn) EditorHost.open(start) { status -> if (status == "APPROVED") reloadStations() } else askSignIn = start
                 },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -436,19 +435,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     selected?.let { st ->
         StationSheet(
             st, state.fix, app.core.api, state.snapshot.sims,
-            onEdit = { t -> editor = EditorStart(t.lat, t.lng, t.mainOperator?.name, t); selected = null },
+            onEdit = { t -> EditorHost.open(EditorStart(t.lat, t.lng, t.mainOperator?.name, t)) { if (it == "APPROVED") reloadStations() }; selected = null },
         ) { selected = null; mapView.invalidate() }
-    }
-    editor?.let { start ->
-        StationEditor(start, state.snapshot.sims, state.fix, onDismiss = { editor = null }) { status ->
-            editor = null
-            if (status == "APPROVED") reloadStations()
-        }
     }
     askSignIn?.let {
         SignInDialog(tr("Nowe stacje wysyłasz ze swojego konta btmap.pl.", "New stations are sent from your btmap.pl account."), onDismiss = { askSignIn = null }) {
             askSignIn = null
-            editor = it
+            EditorHost.open(it) { status -> if (status == "APPROVED") reloadStations() }
         }
     }
 
