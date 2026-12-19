@@ -10,7 +10,9 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - **Station card.** Tapping a station on the map opens a Material 3 sheet: operator, station ID,
   address and distance, the other operators on the same mast, buttons to navigate, share, open on
   btmap.pl and copy the position, and tabs with the details (height, structure, sector azimuths),
-  the bands per technology (new UKE entries marked) and the linked eNB/gNB and cells.
+  the bands per technology (new UKE entries marked) and the linked eNB/gNB and cells. Networks are
+  shown with their logos: Plus, Play, Orange, T-Mobile and Telekom, Vodafone, Digi, Kyivstar and
+  lifecell (the Romanian and Ukrainian ones from Wikimedia Commons, public domain).
 
 ### Changed
 - **BTMap is online.** The BTMap database is no longer downloaded: the map loads BTMap's own

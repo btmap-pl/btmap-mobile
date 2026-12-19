@@ -128,6 +128,10 @@ private fun logoOf(name: String?): Int? {
         n.startsWith("play") -> R.drawable.logo_play
         n.startsWith("orange") -> R.drawable.logo_orange
         n.startsWith("t-mobile") || n.startsWith("telekom") || n.contains("networks") -> R.drawable.logo_tmobile
+        n.startsWith("vodafone") || n.startsWith("3mob") -> R.drawable.logo_vodafone
+        n.startsWith("digi") -> R.drawable.logo_digi
+        n.startsWith("kyivstar") -> R.drawable.logo_kyivstar
+        n.startsWith("lifecell") -> R.drawable.logo_lifecell
         else -> null
     }
 }
