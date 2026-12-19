@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -200,6 +201,10 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
         }
     }
     var openCell by remember { mutableStateOf<EditCell?>(null) }
+    // A point picked on the map: the operator's own UKE/BTMap entry (then the station is built
+    // from it) or another operator's mast (then only the place and structure are shared).
+    var picked by remember { mutableStateOf<BtmapTower?>(null) }
+    var sourceId by remember { mutableStateOf(tower?.id) }
     var busy by remember { mutableStateOf(false) }
     var geocoding by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -252,7 +257,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         province = if (country == Countries.Country.PL) province else "",
                         lat = lat, lng = lng, mastType = mastType, owner = tower?.owner ?: "Nieznany",
                         notes = notes, editorNote = source, cells = cells.map { it.toDraft() },
-                        sourceTowerId = tower?.id,
+                        sourceTowerId = sourceId,
                     ),
                 )
             } catch (e: Exception) {
@@ -264,6 +269,12 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Some phones (MIUI/HyperOS) keep a dialog window at its default size: stretch it to the screen.
+        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        androidx.compose.runtime.SideEffect {
+            dialogWindow?.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            dialogWindow?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 // Header with the step progress.
@@ -286,7 +297,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         when (step) { 0 -> tr("Czyja to stacja?", "Whose station is it?"); 1 -> tr("Gdzie stoi?", "Where is it?"); else -> tr("Jakie ma komórki?", "Which cells does it have?") },
                         when (step) {
                             0 -> tr("Operator i numer, pod którym go znasz (np. z NetMonstera).", "The operator and the ID it goes by (e.g. from NetMonster).")
-                            1 -> tr("Stań pod masztem i użyj swojej pozycji. Adres uzupełni się sam.", "Stand by the mast and use your position. The address fills itself in.")
+                            1 -> tr("Dotknij mapy, aby postawić pinezkę, albo wybierz punkt UKE lub wieżę innego operatora.", "Tap the map to place the pin, or pick a UKE point or another operator's mast.")
                             else -> tr("Komórki, na których jest Twój telefon, są już dodane. Dotknij, aby poprawić.", "The cells your phone is on are added already. Tap one to correct it.")
                         },
                     )
@@ -317,6 +328,50 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                             }
                         }
                         1 -> {
+                            SitePickerMap(
+                                lat, lng, operator, picked?.id,
+                                onPick = { la, ln ->
+                                    lat = la; lng = ln
+                                    if (!editing) { picked = null; sourceId = null }
+                                },
+                                onTower = { t ->
+                                    lat = t.lat; lng = t.lng
+                                    picked = t
+                                    val parts = t.address.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                                    parts.firstOrNull()?.let { city = it }
+                                    street = parts.drop(1).joinToString(", ")
+                                    t.province?.let { p -> PROVINCES.firstOrNull { it.equals(p, ignoreCase = true) }?.let { province = it } }
+                                    t.mastType?.let { mastType = it }
+                                    if (!editing && t.mainOperator?.name == operator) {
+                                        sourceId = t.id
+                                        if (stationId.isBlank()) t.stationId?.let { stationId = it }
+                                    } else if (!editing) {
+                                        sourceId = null
+                                    }
+                                },
+                            )
+                            picked?.let { t ->
+                                val own = t.mainOperator?.name == operator
+                                val brand = colors.brand(Color(operatorArgb(t.mainOperator?.name, t.mainOperator?.color)))
+                                Surface(shape = RoundedCornerShape(20.dp), color = brand.copy(alpha = 0.12f)) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OperatorLogo(t.mainOperator?.name ?: "?", brand, 40.dp)
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                when {
+                                                    own && t.isCommunity -> tr("Ta stacja jest już w BTMap: wyślesz jej aktualizację", "This station is in BTMap already: you send an update")
+                                                    own -> tr("Wpis UKE Twojej stacji: dane wzięte z niego", "UKE entry of your station: data taken from it")
+                                                    else -> tr("Na tej samej wieży co ${t.mainOperator?.name}", "On the same mast as ${t.mainOperator?.name}")
+                                                },
+                                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(listOfNotNull(t.stationId, t.address.takeIf { it.isNotBlank() }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                                        }
+                                        if (!editing) IconButton(onClick = { picked = null; sourceId = null }) { Icon(Icons.Outlined.Close, tr("Odłącz", "Detach"), tint = colors.muted) }
+                                    }
+                                }
+                            }
                             Surface(shape = RoundedCornerShape(24.dp), color = colors.card) {
                                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -621,3 +676,180 @@ private fun Picker(label: String, value: String, options: List<String>, onPick: 
 /** The live cells' operator for a new station: the data SIM's network. */
 internal fun preferredOperator(sims: List<SimState>): String? =
     (sims.firstOrNull { it.isDataSim } ?: sims.firstOrNull())?.operator?.btmapName
+
+/**
+ * Where the station stands: tap the map to put the pin, or tap a point. UKE permits and BTMap
+ * stations of every network are shown, so a new station can go on a known mast (another
+ * operator's tower) or take over the UKE entry of its own operator.
+ */
+@Composable
+private fun SitePickerMap(
+    lat: Double,
+    lng: Double,
+    operator: String?,
+    selectedId: String?,
+    onPick: (Double, Double) -> Unit,
+    onTower: (BtmapTower) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext as pl.btmap.mobile.BtmapApp
+    val colors = Btmap.colors
+    val scope = rememberCoroutineScope()
+    val mapView = remember {
+        createMap(context, colors.isDark).apply {
+            controller.setZoom(17.0)
+            controller.setCenter(org.osmdroid.util.GeoPoint(lat, lng))
+        }
+    }
+    val overlay = remember { PickerOverlay(context.resources.displayMetrics.density) }
+    var loading by remember { mutableStateOf(false) }
+    var count by remember { mutableStateOf(0) }
+    overlay.pin = org.osmdroid.util.GeoPoint(lat, lng)
+    overlay.operator = operator
+    overlay.selectedId = selectedId
+    overlay.accent = colors.accent.toArgbInt()
+    overlay.onPick = onPick
+    overlay.onTower = onTower
+
+    DisposableEffect(mapView) {
+        var job: kotlinx.coroutines.Job? = null
+        fun load() {
+            job?.cancel()
+            job = scope.launch {
+                kotlinx.coroutines.delay(350)
+                if (mapView.zoomLevelDouble < 13.0) { overlay.towers = emptyList(); count = 0; mapView.invalidate(); return@launch }
+                val b = mapView.boundingBox
+                loading = true
+                val towers = try {
+                    app.core.api.towersIn(b.latSouth, b.lonWest, b.latNorth, b.lonEast, mapView.zoomLevelDouble.toInt(), source = "ALL")
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    loading = false
+                }
+                towers?.let { overlay.towers = it; count = it.size; mapView.invalidate() }
+            }
+        }
+        val listener = object : org.osmdroid.events.MapListener {
+            override fun onScroll(event: org.osmdroid.events.ScrollEvent?): Boolean { load(); return false }
+            override fun onZoom(event: org.osmdroid.events.ZoomEvent?): Boolean { load(); return false }
+        }
+        mapView.overlays.add(overlay)
+        mapView.addMapListener(listener)
+        // Dragging the map must not scroll the form around it.
+        mapView.setOnTouchListener { v, e ->
+            if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true)
+            false
+        }
+        mapView.onResume()
+        load()
+        onDispose {
+            job?.cancel()
+            mapView.removeMapListener(listener)
+            mapView.onPause()
+            mapView.onDetach()
+        }
+    }
+    // Follow position changes made outside the map (my position, a picked point).
+    androidx.compose.runtime.LaunchedEffect(lat, lng) {
+        val c = mapView.mapCenter
+        if (kotlin.math.abs(c.latitude - lat) > 0.0005 || kotlin.math.abs(c.longitude - lng) > 0.0005) mapView.controller.animateTo(org.osmdroid.util.GeoPoint(lat, lng))
+        mapView.invalidate()
+    }
+
+    Column {
+        Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(24.dp)).border(1.dp, colors.divider, RoundedCornerShape(24.dp))) {
+            androidx.compose.ui.viewinterop.AndroidView({ mapView }, Modifier.fillMaxSize())
+            if (loading) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Legend(colors.accent, tr("pinezka", "pin"), filled = true)
+            Legend(colors.muted, tr("UKE", "UKE"), filled = true)
+            Legend(colors.muted, tr("BTMap", "BTMap"), filled = false)
+            Spacer(Modifier.weight(1f))
+            Text(if (count > 0) tr("$count punktów", "$count points") else tr("Przybliż, aby zobaczyć punkty", "Zoom in to see points"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        }
+    }
+}
+
+@Composable
+private fun Legend(color: Color, label: String, filled: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(10.dp).clip(CircleShape).then(if (filled) Modifier.background(color) else Modifier.border(2.dp, color, CircleShape)),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted)
+    }
+}
+
+private fun Color.toArgbInt(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
+
+/** Draws the points (UKE filled, BTMap as rings, own network larger) and the pin; handles taps. */
+private class PickerOverlay(private val density: Float) : org.osmdroid.views.overlay.Overlay() {
+    @Volatile var towers: List<BtmapTower> = emptyList()
+    @Volatile var pin: org.osmdroid.util.GeoPoint? = null
+    @Volatile var operator: String? = null
+    @Volatile var selectedId: String? = null
+    @Volatile var accent: Int = 0xFF2E9E7A.toInt()
+    var onPick: (Double, Double) -> Unit = { _, _ -> }
+    var onTower: (BtmapTower) -> Unit = {}
+
+    private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val stroke = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
+    private val p = android.graphics.Point()
+
+    override fun draw(canvas: android.graphics.Canvas, mapView: org.osmdroid.views.MapView, shadow: Boolean) {
+        if (shadow) return
+        val proj = mapView.projection
+        for (t in towers) {
+            proj.toPixels(org.osmdroid.util.GeoPoint(t.lat, t.lng), p)
+            val own = t.mainOperator?.name == operator
+            val r = (if (own) 8f else 6f) * density
+            val c = operatorArgb(t.mainOperator?.name, t.mainOperator?.color).toInt()
+            if (t.isCommunity) {
+                fill.color = 0xCC0B1220.toInt(); canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, fill)
+                stroke.color = c; stroke.strokeWidth = 3f * density; canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, stroke)
+            } else {
+                fill.color = c; canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, fill)
+                stroke.color = android.graphics.Color.WHITE; stroke.strokeWidth = 1.5f * density; canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, stroke)
+            }
+            if (t.id == selectedId) {
+                stroke.color = accent; stroke.strokeWidth = 3f * density
+                canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r + 6 * density, stroke)
+            }
+        }
+        pin?.let { g ->
+            proj.toPixels(g, p)
+            val x = p.x.toFloat(); val y = p.y.toFloat()
+            fill.color = (accent and 0x00FFFFFF) or 0x40000000
+            canvas.drawCircle(x, y, 18f * density, fill)
+            fill.color = accent
+            canvas.drawCircle(x, y, 8f * density, fill)
+            stroke.color = android.graphics.Color.WHITE; stroke.strokeWidth = 3f * density
+            canvas.drawCircle(x, y, 8f * density, stroke)
+        }
+    }
+
+    override fun onSingleTapConfirmed(e: android.view.MotionEvent, mapView: org.osmdroid.views.MapView): Boolean {
+        val proj = mapView.projection
+        val max = 22f * density
+        var best: BtmapTower? = null
+        var bestD = Float.MAX_VALUE
+        for (t in towers) {
+            proj.toPixels(org.osmdroid.util.GeoPoint(t.lat, t.lng), p)
+            val d = kotlin.math.hypot((p.x - e.x).toDouble(), (p.y - e.y).toDouble()).toFloat()
+            if (d < bestD) { bestD = d; best = t }
+        }
+        if (best != null && bestD <= max) onTower(best)
+        else {
+            val g = proj.fromPixels(e.x.toInt(), e.y.toInt())
+            onPick(g.latitude, g.longitude)
+        }
+        mapView.invalidate()
+        return true
+    }
+}
