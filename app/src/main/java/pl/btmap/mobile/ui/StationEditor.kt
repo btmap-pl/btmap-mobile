@@ -205,6 +205,11 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
         }
     }
     var openCell by remember { mutableStateOf<EditCell?>(null) }
+    val photoUris = remember { mutableStateListOf<android.net.Uri>() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(3),
+    ) { uris -> uris.forEach { if (photoUris.size < 3 && it !in photoUris) photoUris.add(it) } }
     // A point picked on the map: the operator's own UKE/BTMap entry (then the station is built
     // from it) or another operator's mast (then only the place and structure are shared).
     var picked by remember { mutableStateOf<BtmapTower?>(null) }
@@ -253,11 +258,8 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
             stationId.isBlank() -> tr("Wybierz punkt UKE na mapie albo wpisz numer stacji.", "Pick a UKE point on the map or enter the station ID.")
             else -> null
         }
-        else -> when {
-            cells.isEmpty() -> tr("Dodaj co najmniej jedną komórkę.", "Add at least one cell.")
-            cells.any { it.pci.isEmpty() || it.earfcn.isEmpty() } -> tr("Każda komórka potrzebuje PCI i kanału.", "Every cell needs a PCI and a channel.")
-            else -> null
-        }
+        // Cells are optional (place, address and photos can go first); a cell that is there needs its PCI and channel.
+        else -> if (cells.any { it.pci.isEmpty() || it.earfcn.isEmpty() }) tr("Każda komórka potrzebuje PCI i kanału albo usuń ją.", "Every cell needs a PCI and a channel, or remove it.") else null
     }
 
     fun submit() {
@@ -271,6 +273,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         lat = lat, lng = lng, mastType = mastType, owner = tower?.owner ?: "Nieznany",
                         notes = notes, editorNote = source, cells = cells.map { it.toDraft() },
                         sourceTowerId = sourceId,
+                        photos = photoUris.map { pl.btmap.mobile.account.loadPhotoJpeg(context, it) },
                     ),
                 )
             } catch (e: Exception) {
@@ -310,7 +313,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         when (step) {
                             0 -> tr("Wybierz sieć, do której należy stacja.", "Pick the network the station belongs to.")
                             1 -> tr("Dotknij mapy, aby postawić pinezkę, albo wybierz punkt UKE lub wieżę innego operatora. Adres uzupełni się sam.", "Tap the map to place the pin, or pick a UKE point or another operator's mast. The address fills itself in.")
-                            else -> tr("Komórki, na których jest Twój telefon, są już dodane. Dotknij, aby poprawić.", "The cells your phone is on are added already. Tap one to correct it.")
+                            else -> tr("Komórki z Twojej sieci są już dodane (dotknij, aby poprawić). Możesz też wysłać stację bez komórek.", "The cells from your network are added (tap one to correct it). You can also send the station without cells.")
                         },
                     )
                     AnimatedVisibility(error != null) {
@@ -451,6 +454,33 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                 Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(tr("Dodaj komórkę ręcznie", "Add a cell by hand"))
+                            }
+                            if (cells.isEmpty()) Text(
+                                tr("Możesz wysłać stację bez komórek: położenie, adres i zdjęcia. Komórki dodasz później, edytując stację.", "You can send the station without cells: place, address and photos. Add the cells later by editing it."),
+                                style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                            )
+                            // Photos join the station once the submission is approved.
+                            Text(tr("Zdjęcia (opcjonalnie, do 3)", "Photos (optional, up to 3)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                photoUris.forEach { uri ->
+                                    Box {
+                                        coil.compose.AsyncImage(uri, null, Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                        Box(
+                                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable { photoUris.remove(uri) },
+                                            contentAlignment = Alignment.Center,
+                                        ) { Icon(Icons.Outlined.Close, tr("Usuń zdjęcie", "Remove photo"), tint = Color.White, modifier = Modifier.size(16.dp)) }
+                                    }
+                                }
+                                if (photoUris.size < 3) Box(
+                                    Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)).background(colors.accent.copy(alpha = 0.12f))
+                                        .clickable { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Outlined.Add, null, tint = colors.accent)
+                                        Text(tr("Dodaj", "Add"), style = MaterialTheme.typography.labelMedium, color = colors.accent, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                             }
                             Field(source, { source = it }, tr("Skąd masz dane? (dla moderatora, opcjonalnie)", "Where is the data from? (for the moderator, optional)"), singleLine = false)
                             Field(notes, { notes = it }, tr("Opis stacji (opcjonalnie)", "Station description (optional)"), singleLine = false)

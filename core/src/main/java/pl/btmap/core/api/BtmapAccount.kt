@@ -142,7 +142,7 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
 
     /** Sends a station (new, or an update of [StationDraft.sourceTowerId]) to moderation. Returns the status. */
     suspend fun submitStation(draft: StationDraft): String =
-        request("POST", "/api/submit", JSONObject().put("type", "NEW_STATION").put("data", draft.toJson())).optString("status")
+        request("POST", "/api/submit", JSONObject().put("type", "NEW_STATION").put("data", draft.toJson()), timeoutMs = if (draft.photos.isEmpty()) 15_000 else 180_000).optString("status")
 
     /** Links an eNB (LTE) or gNB (5G) to a BTMap station. */
     suspend fun linkNode(towerId: String, operator: String, tech: String, nodeId: Long, notes: String = ""): String =
@@ -283,6 +283,8 @@ data class StationDraft(
     val editorNote: String = "",
     val cells: List<CellDraft>,
     val sourceTowerId: String? = null,
+    /** JPEG photos (at most 3) that join the station once the submission is approved. */
+    val photos: List<ByteArray> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("operator", operator)
@@ -302,6 +304,7 @@ data class StationDraft(
         put("technologies", JSONArray(cells.map { it.tech }.distinct()))
         put("cells", JSONArray(cells.map { it.toJson() }))
         put("sourceTowerId", sourceTowerId ?: JSONObject.NULL)
+        put("photos", JSONArray(photos.take(3).map { JSONObject().put("imageBase64", "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }))
     }
 }
 
