@@ -499,7 +499,14 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
 @Composable
 private fun BtmapOnlineCard(core: BtmapCore, modifier: Modifier) {
     val reachable by produceState<Boolean?>(null) {
-        value = runCatching { core.api.health(); true }.getOrDefault(false)
+        value = try {
+            core.api.health(); true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("BtmapSettings", "btmap.pl health check failed", e)
+            false
+        }
     }
     Card(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {

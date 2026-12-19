@@ -206,8 +206,18 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     .map { it.toMapStation() }
             } else {
                 stationsLoading = true
-                val towers = runCatching { app.core.api.towersIn(box.latSouth, box.lonWest, box.latNorth, box.lonEast, zoom.toInt()) }
-                stationsLoading = false
+                // Moving the map cancels the request in flight: that is not a connection error, so
+                // the cancellation is passed on instead of being reported as one.
+                val towers = try {
+                    Result.success(app.core.api.towersIn(box.latSouth, box.lonWest, box.latNorth, box.lonEast, zoom.toInt()))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("BtmapMap", "Stations from btmap.pl failed", e)
+                    Result.failure(e)
+                } finally {
+                    stationsLoading = false
+                }
                 stationsError = towers.isFailure
                 // Offline: keep what is on the map rather than emptying it.
                 towers.getOrNull()?.let { withContext(Dispatchers.Default) { groupTowers(it) } } ?: return@launch
