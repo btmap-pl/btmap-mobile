@@ -4,7 +4,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.19] - 2026-12-19
 
 ### Added
 - **Privacy zone for coverage.** Measurements within 100, 200 or 300 m (Settings → Measurements)
@@ -14,20 +14,18 @@ All notable changes to BTMap Mobile are documented here. The format follows
   settings.
 - **When coverage is sent.** Every 10 min, 15 min, 30 min or 1 h, and over mobile data (4G/5G)
   or only on Wi-Fi. Timestamps are kept on the phone and never sent.
-
-### Changed
-- **BTMap is public at btmap.pl.** The app talks to `https://btmap.pl` instead of a local test
-  server, so coverage measurements (Poland, Romania and Ukraine) and the BTMap station source now
-  work on every phone. Installs still pointing at the old local address move over once; an
-  address set by hand to anything else is kept.
-
-### Added
 - **Modem and SIM problems on screen.** The Live screen, the notification and the cell history
   show what the modem reports as wrong: emergency calls only, no service, searching, the network
   rejecting the registration (with its 3GPP reject cause, e.g. "#15 no suitable cells in this
   area"), mobile data or voice rejected, SIM missing, waiting for PIN, blocked (PUK), SIM lock or
   card error, airplane mode, and mobile data or data roaming turned off. Serious problems are red,
   the others orange, with a hint what to do where there is one.
+
+### Changed
+- **BTMap is public at btmap.pl.** The app talks to `https://btmap.pl` instead of a local test
+  server, so coverage measurements (Poland, Romania and Ukraine) and the BTMap station source now
+  work on every phone. Installs still pointing at the old local address move over once; an
+  address set by hand to anything else is kept.
 
 ### Fixed
 - **Routes with gaps.** With the screen off the app used no GPS of its own and dropped the
@@ -306,6 +304,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.19]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.19
 [0.1.0-beta.18]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.18
 [0.1.0-beta.17]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.17
 [0.1.0-beta.16]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.16
