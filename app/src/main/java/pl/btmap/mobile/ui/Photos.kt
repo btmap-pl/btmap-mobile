@@ -184,7 +184,7 @@ private fun AddTile(onClick: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         Text(tr("Dodaj zdjęcie", "Add photo"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.accent)
-        Text("+15 " + tr("pkt", "pts"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
+        Text(tr("+15 pkt po akceptacji", "+15 pts once approved"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
     }
 }
 
@@ -194,7 +194,11 @@ private fun PhotoTile(p: TowerPhoto, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(20.dp)).background(Btmap.colors.cardRaised).clickable(onClick = onClick)) {
         AsyncImage(account.absoluteUrl(p.url), p.caption, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
-        if (p.isMain) Row(
+        if (p.isPending) Text(
+            tr("Czeka na akceptację", "Awaiting approval"),
+            Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFB7791F)).padding(horizontal = 8.dp, vertical = 4.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
+        ) else if (p.isMain) Row(
             Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -258,11 +262,12 @@ internal fun PhotoViewer(tower: BtmapTower, photos: List<TowerPhoto>, start: Int
                         Spacer(Modifier.width(5.dp))
                         Text(photoMonth(p), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelLarge)
                         Dot()
-                        Row(
+                        if (p.isPending) Text(tr("Czeka na akceptację administratora", "Awaiting approval"), color = Color(0xFFFFC94D), style = MaterialTheme.typography.labelLarge)
+                        else Row(
                             Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = canEdit && !p.isMain) {
                                 scope.launch {
                                     runCatching { account.setMainPhoto(tower.id, p.id) }
-                                        .onSuccess { Toast.makeText(context, tr("Ustawiono jako zdjęcie główne", "Set as the main photo"), Toast.LENGTH_SHORT).show(); onChanged() }
+                                        .onSuccess { Toast.makeText(context, it.note ?: tr("Ustawiono jako zdjęcie główne", "Set as the main photo"), Toast.LENGTH_LONG).show(); onChanged() }
                                         .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                                 }
                             }.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -292,7 +297,12 @@ internal fun PhotoViewer(tower: BtmapTower, photos: List<TowerPhoto>, start: Int
                     deleting = null
                     scope.launch {
                         runCatching { account.deletePhoto(tower.id, p.id) }
-                            .onSuccess { if (photos.size <= 1) onDismiss(); onChanged() }
+                            .onSuccess { note ->
+                                // A published photo stays until an administrator approves the deletion.
+                                Toast.makeText(context, note ?: tr("Zdjęcie usunięte", "Photo deleted"), Toast.LENGTH_LONG).show()
+                                if (note == null && photos.size <= 1) onDismiss()
+                                onChanged()
+                            }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                     }
                 }) { Text(tr("Usuń", "Delete"), color = Btmap.colors.bad) }
@@ -379,14 +389,14 @@ private fun PhotoDetailsDialog(tower: BtmapTower, newPhoto: Uri?, existing: Towe
                 val takenAt = "%04d-%02d".format(year, month)
                 scope.launch {
                     try {
-                        if (existing != null) {
+                        val saved = if (existing != null) {
                             account.editPhoto(tower.id, existing.id, caption.trim(), takenAt)
                         } else {
-                            val jpeg = loadPhotoJpeg(context, newPhoto!!)
-                            val added = account.addPhoto(tower.id, jpeg, caption.trim(), takenAt)
-                            if (main && !added.isMain) account.setMainPhoto(tower.id, added.id)
-                            runCatching { account.refresh() }
+                            // The main-photo wish travels with the photo; it applies once the photo is approved.
+                            account.addPhoto(tower.id, loadPhotoJpeg(context, newPhoto!!), caption.trim(), takenAt, makeMain = main)
+                                .also { runCatching { account.refresh() } }
                         }
+                        Toast.makeText(context, saved.note ?: if (existing != null) tr("Zapisano", "Saved") else tr("Dodano zdjęcie (+15 pkt)", "Photo added (+15 pts)"), Toast.LENGTH_LONG).show()
                         onSaved()
                     } catch (e: Exception) {
                         error = e.message ?: e.javaClass.simpleName

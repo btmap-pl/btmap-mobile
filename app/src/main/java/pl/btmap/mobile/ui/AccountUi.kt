@@ -269,12 +269,19 @@ private fun SubmissionRow(s: MySubmission) {
     val (label, tint) = when (s.status) {
         "APPROVED" -> tr("Przyjęte", "Approved") to colors.good
         "REJECTED" -> tr("Odrzucone", "Rejected") to colors.bad
+        "WITHDRAWN" -> tr("Wycofane", "Withdrawn") to colors.muted
         else -> tr("Czeka", "Pending") to colors.poor
     }
     val type = when (s.type) {
         "NEW_STATION" -> tr("Stacja", "Station")
         "NODE_LINK" -> tr("Powiązanie eNB/gNB", "eNB/gNB link")
         "REPORT" -> tr("Uwaga do stacji", "Station report")
+        "COMMENT" -> tr("Komentarz", "Comment")
+        "PHOTO" -> tr("Zdjęcie", "Photo")
+        "PHOTO_EDIT" -> tr("Zmiana opisu zdjęcia", "Photo caption change")
+        "PHOTO_MAIN" -> tr("Zmiana zdjęcia głównego", "Main photo change")
+        "PHOTO_DELETE" -> tr("Usunięcie zdjęcia", "Photo deletion")
+        "COMMENT_DELETE" -> tr("Usunięcie komentarza", "Comment deletion")
         else -> s.type
     }
     val date = s.createdAt.take(16).replace('T', ' ').split(' ').let { p -> p[0].split('-').reversed().joinToString(".") + (p.getOrNull(1)?.let { " $it" } ?: "") }

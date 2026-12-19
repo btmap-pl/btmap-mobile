@@ -301,7 +301,7 @@ internal fun CommentsTab(tower: BtmapTower) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        Text(tr(if (photo != null) "+15 pkt" else "+5 pkt", if (photo != null) "+15 pts" else "+5 pts"), style = MaterialTheme.typography.labelMedium, color = colors.muted)
+                        Text(tr(if (photo != null) "+15 pkt po akceptacji" else "+5 pkt po akceptacji", if (photo != null) "+15 pts once approved" else "+5 pts once approved"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
                         Spacer(Modifier.width(10.dp))
                         FilledIconButton(
                             enabled = !sending && (text.isNotBlank() || photo != null),
@@ -312,6 +312,7 @@ internal fun CommentsTab(tower: BtmapTower) {
                                         val jpeg = photo?.let { loadPhotoJpeg(context, it) }
                                         val added = account.addComment(tower.id, text.trim(), jpeg)
                                         comments = listOf(added) + comments.orEmpty()
+                                        if (added.isPending) Toast.makeText(context, tr("Komentarz czeka na akceptację administratora", "The comment is awaiting approval"), Toast.LENGTH_LONG).show()
                                         text = ""; photo = null
                                         runCatching { account.refresh() }
                                     } catch (e: Exception) {
@@ -365,7 +366,10 @@ internal fun CommentsTab(tower: BtmapTower) {
                     deleting = null
                     scope.launch {
                         runCatching { account.deleteComment(tower.id, c.id) }
-                            .onSuccess { comments = comments.orEmpty().filter { it.id != c.id } }
+                            .onSuccess { note ->
+                                if (note != null) Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+                                else comments = comments.orEmpty().filter { it.id != c.id }
+                            }
                             .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
                     }
                 }) { Text(tr("Usuń", "Delete"), color = colors.bad) }
@@ -388,7 +392,10 @@ private fun CommentCard(c: TowerComment, canDelete: Boolean, onPhoto: (String) -
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.userNick, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(c.createdAt.take(10).split('-').reversed().joinToString("."), style = MaterialTheme.typography.labelSmall, color = colors.muted)
+                    Text(
+                        c.createdAt.take(10).split('-').reversed().joinToString(".") + if (c.isPending) tr(" · czeka na akceptację", " · awaiting approval") else "",
+                        style = MaterialTheme.typography.labelSmall, color = if (c.isPending) Color(0xFFB7791F) else colors.muted,
+                    )
                 }
                 if (canDelete) IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, tr("Usuń", "Delete"), tint = colors.faint) }
             }

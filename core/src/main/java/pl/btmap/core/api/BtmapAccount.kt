@@ -34,7 +34,13 @@ data class BtmapUser(val id: String, val email: String?, val nick: String, val r
     }
 }
 
-data class TowerComment(val id: String, val towerId: String, val userNick: String, val text: String, val photoUrl: String?, val createdAt: String)
+data class TowerComment(
+    val id: String, val towerId: String, val userNick: String, val text: String, val photoUrl: String?, val createdAt: String,
+    /** "PENDING" while an administrator has not approved it (only its author sees it then). */
+    val status: String = "APPROVED",
+) {
+    val isPending: Boolean get() = status == "PENDING"
+}
 
 /** A station photo: [takenAt] is the month it was taken ("2026-08"), as its author gave it. */
 data class TowerPhoto(
@@ -46,7 +52,13 @@ data class TowerPhoto(
     val createdAt: String,
     val takenAt: String?,
     val isMain: Boolean,
-)
+    /** "PENDING" while an administrator has not approved it (only its author sees it then). */
+    val status: String = "APPROVED",
+    /** What the server says about the change, e.g. that it waits for an administrator. */
+    val note: String? = null,
+) {
+    val isPending: Boolean get() = status == "PENDING"
+}
 
 data class MySubmission(val id: String, val type: String, val status: String, val createdAt: String)
 
@@ -95,16 +107,17 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         return comment(request("POST", "/api/towers/${enc(towerId)}/comments", body, timeoutMs = 180_000))
     }
 
-    suspend fun deleteComment(towerId: String, commentId: String) {
-        request("DELETE", "/api/towers/${enc(towerId)}/comments/${enc(commentId)}")
-    }
+    /** Deletes a comment; returns a note when the deletion waits for an administrator instead. */
+    suspend fun deleteComment(towerId: String, commentId: String): String? =
+        request("DELETE", "/api/towers/${enc(towerId)}/comments/${enc(commentId)}").takeIf { it.optBoolean("pending") }?.optString("message")
 
     /** The station's photos, the main one first. Public: no account needed. */
     suspend fun photos(towerId: String): List<TowerPhoto> =
         (requestAny("GET", "/api/towers/${enc(towerId)}/photos") as? JSONArray).objects().map(::photo)
 
-    suspend fun addPhoto(towerId: String, jpeg: ByteArray, caption: String, takenAt: String?): TowerPhoto {
+    suspend fun addPhoto(towerId: String, jpeg: ByteArray, caption: String, takenAt: String?, makeMain: Boolean = false): TowerPhoto {
         val body = JSONObject()
+            .put("makeMain", makeMain)
             .put("imageBase64", "data:image/jpeg;base64," + android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
             .put("caption", caption)
             .put("takenAt", takenAt ?: JSONObject.NULL)
@@ -118,9 +131,9 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
     suspend fun setMainPhoto(towerId: String, photoId: String): TowerPhoto =
         photo(request("POST", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}/main", JSONObject()))
 
-    suspend fun deletePhoto(towerId: String, photoId: String) {
-        request("DELETE", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}")
-    }
+    /** Deletes a photo; returns a note when the deletion waits for an administrator instead. */
+    suspend fun deletePhoto(towerId: String, photoId: String): String? =
+        request("DELETE", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}").takeIf { it.optBoolean("pending") }?.optString("message")
 
     suspend fun mySubmissions(): List<MySubmission> =
         (requestAny("GET", "/api/my/submissions") as? JSONArray).objects().map {
@@ -168,6 +181,8 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         createdAt = o.optString("createdAt"),
         takenAt = o.optString("takenAt").takeIf { it.matches(Regex("\\d{4}-\\d{2}")) },
         isMain = o.optBoolean("isMain") || o.optInt("isMain") == 1,
+        status = o.optString("status").ifBlank { "APPROVED" },
+        note = o.optString("note").takeIf { it.isNotBlank() && it != "null" },
     )
 
     private fun comment(o: JSONObject) = TowerComment(
@@ -177,6 +192,7 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         text = o.optString("text").takeIf { it != "null" }.orEmpty(),
         photoUrl = o.optString("photoUrl").takeIf { it.isNotBlank() && it != "null" },
         createdAt = o.optString("createdAt"),
+        status = o.optString("status").ifBlank { "APPROVED" },
     )
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null, keepSession: Boolean = false, timeoutMs: Int = 15_000): JSONObject =

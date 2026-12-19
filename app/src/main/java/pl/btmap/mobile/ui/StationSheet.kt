@@ -185,8 +185,8 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, sims:
         if (tower.isCommunity) photos = runCatching { account.photos(tower.id) }.getOrDefault(photos ?: emptyList())
     }
     var heroViewer by remember(base.id) { mutableStateOf(false) }
-    photos?.firstOrNull()?.let { main ->
-        PhotoHero(main, photos!!.size) { heroViewer = true }
+    photos?.firstOrNull { !it.isPending }?.let { main ->
+        PhotoHero(main, photos!!.count { !it.isPending }) { heroViewer = true }
         Spacer(Modifier.height(16.dp))
     }
     if (heroViewer && !photos.isNullOrEmpty()) PhotoViewer(tower, photos!!, 0, onDismiss = { heroViewer = false }, onChanged = { photosVersion++ })
