@@ -34,6 +34,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -122,6 +123,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 
 /** Settings categories, shown as a menu; each opens its own page. */
 private enum class SettingsPage(private val pl: String, private val en: String) {
+    ACCOUNT("Konto BTMap", "BTMap account"),
     DATABASE("Baza danych", "Database"),
     APPEARANCE("Wygląd", "Appearance"),
     MEASUREMENTS("Pomiary", "Measurements"),
@@ -174,13 +176,15 @@ fun SettingsScreen(
                     Spacer(Modifier.width(14.dp))
                     Text(current.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
-                if (current == SettingsPage.DATABASE) {
+                if (current == SettingsPage.ACCOUNT) {
+                    AccountPage()
+                } else if (current == SettingsPage.DATABASE) {
                     DatabasePage(settings, onChange, core)
                 } else if (current == SettingsPage.BANDS) {
                     BandsPage(settings) { page = SettingsPage.TOOLS }
                 } else Card(Modifier.enterAnimation(1)) {
                     when (current) {
-                        SettingsPage.DATABASE, SettingsPage.BANDS -> Unit
+                        SettingsPage.ACCOUNT, SettingsPage.DATABASE, SettingsPage.BANDS -> Unit
                         SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
                         SettingsPage.MEASUREMENTS -> {
                             ModemAccess(core)
@@ -218,7 +222,9 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…")
         else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations") } ?: tr("nie pobrano", "not downloaded"))
     }
+    val user by rememberAccount().user.collectAsStateWithLifecycle()
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
+        Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Icon(Icons.Outlined.AccountCircle, null, tint = c) },
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
         Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language")) { c -> ThemeIcon(c) },
         Triple(SettingsPage.MEASUREMENTS, tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background")) { c -> LiveIcon(c) },

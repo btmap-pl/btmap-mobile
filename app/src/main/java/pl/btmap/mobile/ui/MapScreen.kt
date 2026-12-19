@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -128,6 +129,9 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     var layers by remember { mutableStateOf<Map<String, List<CoverageLayer>>>(emptyMap()) }
     var version by remember { mutableStateOf("0") }
     var selected by remember { mutableStateOf<MapStation?>(null) }
+    val account = app.account
+    var editor by remember { mutableStateOf<EditorStart?>(null) }
+    var askSignIn by remember { mutableStateOf<EditorStart?>(null) }
     var zoom by remember { mutableStateOf(13.0) }
     var loadedSites by remember { mutableStateOf(0) }
     // Stations come live from btmap.pl; a downloaded BTSearch copy (or the user's own file) can be
@@ -393,6 +397,25 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             }
         }
 
+        // Add a station here: at the phone's position, or the map centre without a fix.
+        if (mode == MapMode.STATIONS) {
+            androidx.compose.material3.ExtendedFloatingActionButton(
+                onClick = {
+                    val c = mapView.mapCenter
+                    val start = EditorStart(state.fix?.lat ?: c.latitude, state.fix?.lng ?: c.longitude, preferredOperator(state.snapshot.sims))
+                    if (account.isSignedIn) editor = start else askSignIn = start
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp),
+                shape = RoundedCornerShape(18.dp),
+                containerColor = colors.accent,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.Add, null) },
+                text = { Text(tr("Dodaj stację", "Add station"), fontWeight = FontWeight.Bold) },
+            )
+        }
+
         // Locate me.
         Box(
             Modifier
@@ -411,7 +434,22 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     }
 
     selected?.let { st ->
-        StationSheet(st, state.fix, app.core.api) { selected = null; mapView.invalidate() }
+        StationSheet(
+            st, state.fix, app.core.api, state.snapshot.sims,
+            onEdit = { t -> editor = EditorStart(t.lat, t.lng, t.mainOperator?.name, t); selected = null },
+        ) { selected = null; mapView.invalidate() }
+    }
+    editor?.let { start ->
+        StationEditor(start, state.snapshot.sims, state.fix, onDismiss = { editor = null }) { status ->
+            editor = null
+            if (status == "APPROVED") reloadStations()
+        }
+    }
+    askSignIn?.let {
+        SignInDialog(tr("Nowe stacje wysyłasz ze swojego konta btmap.pl.", "New stations are sent from your btmap.pl account."), onDismiss = { askSignIn = null }) {
+            askSignIn = null
+            editor = it
+        }
     }
 
     if (showTrips) {

@@ -37,6 +37,10 @@ class BtmapApp : Application() {
     }
 
     val settings: SettingsStore by lazy { SettingsStore(this) }
+    /** The btmap.pl account: Google sign-in, comments, photos and submissions. */
+    val account: pl.btmap.core.api.BtmapAccount by lazy {
+        pl.btmap.core.api.BtmapAccount({ settings.settings.value.apiBaseUrl }, pl.btmap.mobile.account.PrefsSessionStore(this))
+    }
     val shizuku: ShizukuBridge by lazy { ShizukuBridge(this) }
     val bands: BandStore by lazy { BandStore(this, core, scope) }
     val network: NetworkControl by lazy { NetworkControl(this, shizuku, core) }

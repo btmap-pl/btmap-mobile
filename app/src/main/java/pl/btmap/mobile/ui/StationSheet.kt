@@ -121,7 +121,7 @@ internal fun operatorArgb(name: String?, fallback: Long? = null): Long =
 
 /** The network's logo tile, for the operators that have one in the app. */
 @DrawableRes
-private fun logoOf(name: String?): Int? {
+internal fun logoOf(name: String?): Int? {
     val n = name?.lowercase(Locale.ROOT) ?: return null
     return when {
         n.startsWith("plus") || n.contains("nordisk") -> R.drawable.logo_plus
@@ -139,7 +139,7 @@ private fun logoOf(name: String?): Int? {
 /** The station card: opens half-way over the map, drags up for the bands and cells. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StationSheet(station: MapStation, fix: GeoFix?, api: BtmapApi, onDismiss: () -> Unit) {
+fun StationSheet(station: MapStation, fix: GeoFix?, api: BtmapApi, sims: List<pl.btmap.core.model.SimState>, onEdit: (BtmapTower) -> Unit, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -155,7 +155,7 @@ fun StationSheet(station: MapStation, fix: GeoFix?, api: BtmapApi, onDismiss: ()
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            if (station.towers.isNotEmpty()) TowerContent(station, fix, api, onDismiss)
+            if (station.towers.isNotEmpty()) TowerContent(station, fix, api, sims, onEdit, onDismiss)
             else station.site?.let { SiteContent(it, fix, onDismiss) }
         }
     }
@@ -165,7 +165,7 @@ fun StationSheet(station: MapStation, fix: GeoFix?, api: BtmapApi, onDismiss: ()
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, onDismiss: () -> Unit) {
+private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, sims: List<pl.btmap.core.model.SimState>, onEdit: (BtmapTower) -> Unit, onDismiss: () -> Unit) {
     val colors = Btmap.colors
     var index by remember(station.key) { mutableIntStateOf(0) }
     val base = station.towers[index.coerceIn(0, station.towers.lastIndex)]
@@ -215,15 +215,17 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, onDis
 
     Spacer(Modifier.height(20.dp))
     Actions(tower.lat, tower.lng, title, url)
+    Spacer(Modifier.height(12.dp))
+    CommunityActions(tower, op, sims, onEdit)
 
     Spacer(Modifier.height(20.dp))
     val cells = cellGroups(tower, op)
     val cellCount = cells.sumOf { it.cells.size } + cells.sumOf { it.nodes.size }
-    val tabs = listOfNotNull(
-        tr("Szczegóły", "Details"),
-        tr("Pasma", "Bands"),
-        if (cellCount > 0) tr("Komórki", "Cells") else null,
-    )
+    // Tabs by key, so the comments tab keeps its place whether or not cells are known.
+    val tabKeys = listOfNotNull("details", "bands", if (cellCount > 0) "cells" else null, if (tower.isCommunity) "comments" else null)
+    val tabs = tabKeys.map {
+        when (it) { "details" -> tr("Szczegóły", "Details"); "bands" -> tr("Pasma", "Bands"); "cells" -> tr("Komórki", "Cells"); else -> tr("Komentarze", "Comments") }
+    }
     var tab by remember(base.id) { mutableIntStateOf(0) }
     if (tab > tabs.lastIndex) tab = 0
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -240,15 +242,16 @@ private fun TowerContent(station: MapStation, fix: GeoFix?, api: BtmapApi, onDis
                     activeBorderColor = colors.divider,
                     inactiveBorderColor = colors.divider,
                 ),
-            ) { Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+            ) { Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
     Spacer(Modifier.height(16.dp))
     AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "stationTab") { t ->
-        when (t) {
-            0 -> DetailsTab(tower, op, brand)
-            1 -> BandsTab(op)
-            else -> CellsTab(cells, brand)
+        when (tabKeys.getOrNull(t)) {
+            "bands" -> BandsTab(op)
+            "cells" -> CellsTab(cells, brand)
+            "comments" -> CommentsTab(tower)
+            else -> DetailsTab(tower, op, brand)
         }
     }
 }
@@ -557,7 +560,7 @@ private fun Header(operator: String, title: String, brand: Color, verified: Bool
 
 /** The network's logo on a rounded tile; networks without one get their initial on the brand colour. */
 @Composable
-private fun OperatorLogo(name: String, brand: Color, size: Dp) {
+internal fun OperatorLogo(name: String, brand: Color, size: Dp) {
     val logo = logoOf(name)
     val shape = RoundedCornerShape(size * 0.28f)
     if (logo != null) {

@@ -7,6 +7,11 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **BTMap account in the app.** Sign in with Google (Settings → BTMap account), the same account
+  as on btmap.pl, with points, level and the status of your submissions.
+- **Contributing from the phone.** Add a station from the map (cells filled in from the network
+  the phone is on), edit a BTMap station or add a UKE one to BTMap, link the eNB/gNB you are on to
+  a station with one tap, report a problem, and comment with photos on the station card.
 - **Station card.** Tapping a station on the map opens a Material 3 sheet: operator, station ID,
   address and distance, the other operators on the same mast, buttons to navigate, share, open on
   btmap.pl and copy the position, and tabs with the details (height, structure, sector azimuths),
