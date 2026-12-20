@@ -4,6 +4,28 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-beta.21] - 2026-12-20
+
+### Added
+- **Ukrainian.** The app speaks Ukrainian (Settings → Appearance → Language → UA), picked
+  automatically on Ukrainian, Russian and Belarusian phones; texts without a translation stay in
+  English.
+- **LTE B40.** The Ukrainian band plan has B40 (2300 TDD) when adding a station.
+- **Band-only cells and more photos.** A cell can be sent with only its band (PCI, channel and
+  cell id are optional), and a submission takes up to 10 photos instead of 3.
+- **Main photo proposals.** Any signed-in user can propose which photo is the main one; an
+  administrator approves it.
+
+### Fixed
+- **Aggregated carriers.** A modem that lists one SCell several times (seen on Samsung) no longer
+  shows repeated carriers: never more SCells than the bandwidths Android reports, and each gets a
+  bandwidth its band can carry (no more "900 MHz · 15 MHz").
+- **Station lookup.** When btmap.pl cannot be reached the Live screen says so instead of
+  "Looking up the station…" forever; the lookup waits up to 15 s on slow networks.
+- **Cell details at large font sizes.** Labels sit above their values and values stay on one
+  line, so a long CI or frequency no longer pushes the grid apart.
+- **Editing a community station** loads all of its bands.
+
 ## [0.1.0-beta.20] - 2026-12-20
 
 ### Added
@@ -337,6 +359,8 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.21]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.21
+[0.1.0-beta.20]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.20
 [0.1.0-beta.19]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.19
 [0.1.0-beta.18]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.18
 [0.1.0-beta.17]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.17
