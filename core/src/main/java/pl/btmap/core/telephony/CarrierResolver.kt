@@ -94,7 +94,11 @@ object CarrierResolver {
     ): List<Carrier> {
         val rat = pcell.rat
         val secondaries = cells.filter { it.role == CellRole.SECONDARY }
-        val sameRatSecondaries = secondaries.filter { it.rat == rat }
+        // Some modems (Samsung) list one SCell several times, or the PCell's own channel again:
+        // two component carriers never share a channel, so each channel is kept once.
+        val reported = secondaries.filter { it.rat == rat }
+            .filter { it.identity.channel == null || it.identity.channel != pcell.identity.channel }
+            .distinctBy { it.identity.channel ?: System.identityHashCode(it) }
         val nrLegs = secondaries.filter { it.rat != rat }
 
         // In EN-DC the bandwidth list also holds the NR carrier; it is the only one above 20 MHz.
@@ -104,12 +108,23 @@ object CarrierResolver {
         val carriers = mutableListOf(
             pcell.toCarrier(primary = true, bandwidth = lteBws.firstOrNull() ?: pcell.identity.bandwidthKhz),
         )
-        sameRatSecondaries.forEachIndexed { i, cell ->
-            carriers += cell.toCarrier(primary = false, bandwidth = lteBws.getOrNull(i + 1) ?: cell.identity.bandwidthKhz)
+        // The bandwidth list says how many carriers are aggregated: never more SCells than that, and
+        // each gets a bandwidth its band can carry (900 MHz is never 15 MHz wide). An SCell no
+        // reported bandwidth fits is a measured cell, not an aggregated one.
+        val pool = lteBws.drop(1).toMutableList()
+        if (lteBws.isEmpty()) {
+            reported.forEach { carriers += it.toCarrier(primary = false, bandwidth = it.identity.bandwidthKhz) }
+        } else {
+            for (cell in reported) {
+                if (pool.isEmpty()) break
+                val bw = cell.identity.bandwidthKhz?.takeIf { it in pool } ?: pool.firstOrNull { fits(cell.identity.band, it) } ?: continue
+                pool.remove(bw)
+                carriers += cell.toCarrier(primary = false, bandwidth = bw)
+            }
         }
 
         val used = carriers.mapNotNull { it.channel }.toMutableSet()
-        val remaining = lteBws.drop(1 + sameRatSecondaries.size)
+        val remaining = pool.toList()
         if (remaining.isNotEmpty()) {
             val candidates = candidates(cells, pcell, plmn, dictionary, used)
             for (bw in remaining) {

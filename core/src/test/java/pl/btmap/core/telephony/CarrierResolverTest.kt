@@ -152,4 +152,22 @@ class CarrierResolverTest {
         val carriers = CarrierResolver.resolve(listOf(pcell), listOf(20_000, 15_000), plus, dict)
         assertEquals(CarrierSource.UNKNOWN, carriers[1].source)
     }
+
+    @Test
+    fun `repeated and surplus scells are cut to the reported bandwidths`() {
+        // lifecell, Samsung: PCell B7 10 MHz, bandwidths 10 + 15 + 15, and the modem lists B8 three times
+        // (once on the PCell's channel), B7 and B1 twice each as secondary serving cells.
+        val pcell = lte(3150, 48, 802038L * 256 + 13, CellRole.PRIMARY)
+        val scells = listOf(
+            lte(3725, 101, null, CellRole.SECONDARY), lte(3725, 101, null, CellRole.SECONDARY), lte(3150, 48, null, CellRole.SECONDARY),
+            lte(2850, 202, null, CellRole.SECONDARY), lte(2850, 202, null, CellRole.SECONDARY),
+            lte(100, 303, null, CellRole.SECONDARY), lte(100, 303, null, CellRole.SECONDARY),
+        )
+        val carriers = CarrierResolver.resolve(listOf(pcell) + scells, listOf(10_000, 15_000, 15_000), plus, CellDictionary())
+
+        assertEquals(3, carriers.size)
+        assertEquals(listOf(3150, 2850, 100), carriers.map { it.channel })
+        assertEquals(listOf(10, 15, 15), carriers.map { it.bandwidthMhz })
+        assertTrue(carriers.none { it.band?.number == 8 && (it.bandwidthKhz ?: 0) > 10_000 })
+    }
 }

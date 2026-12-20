@@ -67,7 +67,8 @@ data class NodeKey(val plmn: Plmn, val rat: Rat, val nodeId: Long) {
 class BtmapApi(
     baseUrl: String,
     private val missTtlMs: Long = 10 * 60_000,
-    private val timeoutMs: Int = 8_000,
+    // Mobile networks abroad (Ukraine) can be slow to open a connection; 8 s was too short there.
+    private val timeoutMs: Int = 15_000,
 ) {
     @Volatile private var base = baseUrl.trimEnd('/')
 

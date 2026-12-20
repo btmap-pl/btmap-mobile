@@ -58,6 +58,8 @@ data class LiveState(
     val neighbours: Map<NeighbourKey, StationRepository.NeighbourMatch?> = emptyMap(),
     /** The station database's rows for each looked-up cell; an empty list = the cell is not listed. */
     val dbCells: Map<pl.btmap.core.stations.DbCellKey, List<pl.btmap.core.stations.StationDb.CellRecord>> = emptyMap(),
+    /** Nodes whose last online lookup failed (no connection, timeout); retried every 30 s. */
+    val failedNodes: Set<NodeKey> = emptySet(),
 ) {
     /**
      * The database row that describes this cell (TAC, PCI, channel), or null if unknown. A cell id
@@ -99,6 +101,9 @@ data class LiveState(
         const val MAX_UNLINKED_DISTANCE_M = 35_000
     }
     fun isLookedUp(cell: Cell): Boolean = NodeKey.of(cell)?.let { it in stations } ?: true
+
+    /** The online lookup of this cell's station failed last time (it is retried). */
+    fun lookupFailed(cell: Cell): Boolean = NodeKey.of(cell)?.let { it in failedNodes } == true
 }
 
 /**
@@ -382,11 +387,11 @@ class BtmapCore(
                     // The user's own file and BTSearch (when downloaded) first, then btmap.pl online.
                     val station = withContext(Dispatchers.IO) { stations.find(key) } ?: api.stationFor(key)
                     synchronized(inFlight) { failedAt.remove(key) }
-                    _state.update { it.copy(stations = it.stations + (key to station), apiError = null) }
+                    _state.update { it.copy(stations = it.stations + (key to station), apiError = null, failedNodes = it.failedNodes - key) }
                 } catch (e: Exception) {
                     // Leave the key unresolved; it is retried after RETRY_AFTER_MS.
                     synchronized(inFlight) { failedAt[key] = System.currentTimeMillis() }
-                    _state.update { it.copy(apiError = e.message ?: e.javaClass.simpleName) }
+                    _state.update { it.copy(apiError = e.message ?: e.javaClass.simpleName, failedNodes = it.failedNodes + key) }
                 } finally {
                     synchronized(inFlight) { inFlight.remove(key) }
                 }

@@ -453,15 +453,20 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
         tr("Pasmo", "Band") to id.band?.let { if (it.label in it.shortName) it.shortName else "${it.shortName} · ${it.label}" },
         "BW" to (bandwidth ?: id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) })?.let { "$it MHz" },
     ).filter { it.second != null }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Label above its value, the value on one line: long values (a 9-digit CI, "2660.0 MHz") never
+    // wrap under the next label, whatever the phone's font size.
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.chunked(2).forEach { pair ->
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { (label, value) ->
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, Modifier.width(76.dp), style = MaterialTheme.typography.bodyMedium, color = Btmap.colors.muted)
+                    Column(Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = Btmap.colors.muted, maxLines = 1)
                         val old = previous[label]
                         if (old != null) ChangedValue(old, value!!)
-                        else Text(value!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        else Text(
+                            value!!, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -479,7 +484,11 @@ private fun StationBlock(cell: Cell, state: LiveState, stationUrl: (Station) -> 
     Spacer(Modifier.height(16.dp))
     if (station == null) {
         Text(
-            if (state.isLookedUp(cell)) tr("Brak tej stacji w pobranej bazie", "This station is not in the downloaded database") else tr("Szukam stacji…", "Looking up the station…"),
+            when {
+                state.isLookedUp(cell) -> tr("Tej stacji nie ma jeszcze w bazie BTMap", "This station is not in BTMap yet")
+                state.lookupFailed(cell) -> tr("Nie udało się połączyć z btmap.pl · ponowię za chwilę", "Could not reach btmap.pl · retrying shortly")
+                else -> tr("Szukam stacji…", "Looking up the station…")
+            },
             style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
         )
         return
