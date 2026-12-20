@@ -4,15 +4,23 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.20] - 2026-12-20
 
 ### Added
+- **Two APKs: modern and legacy.** `BTMap-…-modern.apk` is for Android 12 and newer (the full
+  feature set, as before). `BTMap-…-legacy.apk` installs on Android 9, 10 and 11 (e.g. Galaxy J4):
+  cells, signal, map, coverage, routes, account and contributions all work; 5G (Android 10+) and
+  modem registration details such as "emergency calls only" (Android 11+) appear where the
+  system provides them. Both are the same app, so a phone can move from one to the other.
+- **Stations without cells.** A station can be sent with only its place, address and photos
+  (up to three, joining the station once it is approved); cells can be added later.
 - **BTMap account in the app.** Sign in with Google (Settings → BTMap account), the same account
   as on btmap.pl, with points, level and the status of your submissions.
 - **Station photos.** The main photo across the top of the station card and a Photos tab with
   the whole gallery: swipe through full screen with the caption, author and the month taken; add
   a photo with a caption and the month (read from the photo itself when it has it), set the main
-  photo, edit or delete your own.
+  photo, edit or delete your own. New photos and comments, edits and deletions wait for an
+  administrator's approval, like stations do.
 - **Contributing from the phone.** Add a station from the map (cells filled in from the network
   the phone is on), edit a BTMap station or add a UKE one to BTMap, link the eNB/gNB you are on to
   a station with one tap, report a problem, and comment with photos on the station card.
