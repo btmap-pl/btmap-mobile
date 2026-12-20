@@ -27,7 +27,7 @@ import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.ui.theme.Btmap
 
 /** An issue as shown to the user: "Emergency calls only", with the network's reason when it gave one. */
-fun NetworkIssue.text(): String = label(Lang.english).replaceFirstChar { it.uppercase() }
+fun NetworkIssue.text(): String = pl.btmap.mobile.i18n.ukrainianOf(label(Lang.english)).replaceFirstChar { it.uppercase() }
 
 /** What the user can do about an issue, when there is something to do. */
 private fun NetworkIssue.hint(): String? = when (kind) {
@@ -76,6 +76,6 @@ fun translateIssueChange(change: String): String? {
     if (!ended && !change.startsWith("⚠ ")) return null
     val kind = Kind.entries.firstOrNull { body.startsWith(it.pl) } ?: return null
     val cause = Regex("""\(#(\d+)""").find(body)?.groupValues?.get(1)?.toIntOrNull()
-    val text = NetworkIssue(kind, cause).label(Lang.english)
+    val text = pl.btmap.mobile.i18n.ukrainianOf(NetworkIssue(kind, cause).label(Lang.english))
     return if (ended) tr("koniec: ", "ended: ") + text else "⚠ $text"
 }

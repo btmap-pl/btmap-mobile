@@ -309,7 +309,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                         if (editing) tr("Edycja stacji", "Edit station") else tr("Nowa stacja", "New station"),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                     )
-                    Text(tr("Krok ${step + 1} z 3", "Step ${step + 1} of 3"), style = MaterialTheme.typography.labelLarge, color = colors.muted)
+                    Text(tr("Krok ${step + 1} z 3", "Step ${step + 1} of 3", "Крок ${step + 1} з 3"), style = MaterialTheme.typography.labelLarge, color = colors.muted)
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(3) { i ->
@@ -380,7 +380,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                                 when {
                                                     own && t.isCommunity -> tr("Ta stacja jest już w BTMap: wyślesz jej aktualizację", "This station is in BTMap already: you send an update")
                                                     own -> tr("Wpis UKE Twojej stacji: dane wzięte z niego", "UKE entry of your station: data taken from it")
-                                                    else -> tr("Na tej samej wieży co ${t.mainOperator?.name}", "On the same mast as ${t.mainOperator?.name}")
+                                                    else -> tr("Na tej samej wieży co ${t.mainOperator?.name}", "On the same mast as ${t.mainOperator?.name}", "На тій самій вежі, що й ${t.mainOperator?.name}")
                                                 },
                                                 style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
                                             )
@@ -415,7 +415,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                     ) {
                                         Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
-                                        Text(fix.accuracyMeters?.let { tr("Ustaw na mojej pozycji (±${it.toInt()} m)", "Set to my position (±${it.toInt()} m)") } ?: tr("Ustaw na mojej pozycji", "Set to my position"), maxLines = 1)
+                                        Text(fix.accuracyMeters?.let { tr("Ustaw na mojej pozycji (±${it.toInt()} m)", "Set to my position (±${it.toInt()} m)", "Встановити моє місцезнаходження (±${it.toInt()} м)") } ?: tr("Ustaw na mojej pozycji", "Set to my position"), maxLines = 1)
                                     }
                                 }
                             }
@@ -435,7 +435,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                 Text(tr("Wybierz na mapie punkt UKE swojego operatora: numer wpisze się sam.", "Pick your operator's UKE point on the map: the ID fills itself in."), style = MaterialTheme.typography.bodySmall, color = colors.muted)
                             }
                             if (country == Countries.Country.PL && suggestedId != null && stationId != suggestedId) {
-                                Suggestion(tr("Użyj $suggestedId (z Twojego eNB)", "Use $suggestedId (from your eNB)")) { stationId = suggestedId }
+                                Suggestion(tr("Użyj $suggestedId (z Twojego eNB)", "Use $suggestedId (from your eNB)", "Використати $suggestedId (з вашого eNB)")) { stationId = suggestedId }
                             }
                             Text(tr("Konstrukcja", "Structure"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,7 +451,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                         }
                                         Spacer(Modifier.width(12.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(tr("Dodaj z mojej sieci (${missingLive.size})", "Add from my network (${missingLive.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.accent)
+                                            Text(tr("Dodaj z mojej sieci (${missingLive.size})", "Add from my network (${missingLive.size})", "Додати з моєї мережі (${missingLive.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.accent)
                                             Text(missingLive.joinToString(" · ") { bandLabel(it) }, style = MaterialTheme.typography.bodySmall, color = colors.muted)
                                         }
                                     }
@@ -836,7 +836,7 @@ private fun SitePickerMap(
             Legend(colors.muted, tr("UKE", "UKE"), filled = true)
             Legend(colors.muted, tr("BTMap", "BTMap"), filled = false)
             Spacer(Modifier.weight(1f))
-            Text(if (count > 0) tr("$count punktów", "$count points") else tr("Przybliż, aby zobaczyć punkty", "Zoom in to see points"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
+            Text(if (count > 0) tr("$count punktów", "$count points", "$count точок") else tr("Przybliż, aby zobaczyć punkty", "Zoom in to see points"), style = MaterialTheme.typography.labelSmall, color = colors.muted)
         }
     }
 }

@@ -243,7 +243,7 @@ class NetworkControl(context: Context, private val shizuku: ShizukuBridge, priva
                 return BandLockOutcome.Applied(label)
             }
         }
-        return if (label == null) BandLockOutcome.NoService else BandLockOutcome.Applied(tr("$label (modem jeszcze przełącza)", "$label (the modem is still switching)"))
+        return if (label == null) BandLockOutcome.NoService else BandLockOutcome.Applied(tr("$label (modem jeszcze przełącza)", "$label (the modem is still switching)", "$label (модем ще перемикається)"))
     }
 
     private suspend fun applyAndroid(slot: Int, subId: Int, selection: BandSelection): BandLockOutcome {

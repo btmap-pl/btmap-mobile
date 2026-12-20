@@ -57,7 +57,7 @@ suspend fun signInWithGoogle(activity: Activity, account: BtmapAccount): BtmapUs
         val setup = e.message.orEmpty().contains("28444") || e.message.orEmpty().contains("developer console", ignoreCase = true)
         throw SignInException(
             if (setup) tr("Ta wersja aplikacji nie jest jeszcze zarejestrowana w Google (klient OAuth dla Androida).", "This build is not registered with Google yet (Android OAuth client).")
-            else tr("Logowanie Google nie powiodło się: ${e.message}", "Google sign-in failed: ${e.message}"),
+            else tr("Logowanie Google nie powiodło się: ${e.message}", "Google sign-in failed: ${e.message}", "Не вдалося увійти через Google: ${e.message}"),
         )
     }
     if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {

@@ -207,7 +207,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                     SignalHero(cell)
                     carrier?.signalAgeMs?.takeIf { !carrier.isPrimary }?.let { age ->
                         Text(
-                            if (age < 3_000) tr("Pomiar SCell z modemu", "SCell measurement from the modem") else tr("Ostatni pomiar SCell z modemu · ${age / 1000} s temu", "Last SCell measurement from the modem · ${age / 1000} s ago"),
+                            if (age < 3_000) tr("Pomiar SCell z modemu", "SCell measurement from the modem") else tr("Ostatni pomiar SCell z modemu · ${age / 1000} s temu", "Last SCell measurement from the modem · ${age / 1000} s ago", "Останнє вимірювання SCell з модема · ${age / 1000} с тому"),
                             style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
                             modifier = Modifier.padding(top = 6.dp),
                         )
@@ -231,7 +231,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
         val neighbours = sim.neighbours.filter { it !in shown }
         if (showNeighbours && neighbours.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            SectionTitle(tr("Sąsiednie · ${neighbours.size}", "Neighbours · ${neighbours.size}"))
+            SectionTitle(tr("Sąsiednie · ${neighbours.size}", "Neighbours · ${neighbours.size}", "Сусідні · ${neighbours.size}"))
             neighbours.take(10).forEach { NeighbourRow(it, state, sim.registeredPlmn ?: sim.simPlmn) }
         }
     }
@@ -660,7 +660,7 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
             if (dbm != null) {
                 MiniBars(powerFraction(dbm), q.color())
                 carrier.signalAgeMs?.takeIf { it >= 3_000 }?.let {
-                    Text(tr("${it / 1000} s temu", "${it / 1000} s ago"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint)
+                    Text(tr("${it / 1000} s temu", "${it / 1000} s ago", "${it / 1000} с тому"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint)
                 }
             } else {
                 Text(

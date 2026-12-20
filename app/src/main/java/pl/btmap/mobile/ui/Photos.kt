@@ -117,7 +117,7 @@ internal fun PhotoHero(photo: TowerPhoto, count: Int, onClick: () -> Unit) {
             Text("@${photo.userNick} · ${photoMonth(photo)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
         }
         if (count > 1) Text(
-            tr("$count zdjęć", "$count photos"),
+            tr("$count zdjęć", "$count photos", "$count фото"),
             Modifier.align(Alignment.TopEnd).padding(12.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 10.dp, vertical = 5.dp),
             color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
         )

@@ -356,7 +356,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     }
                     if (available.isEmpty()) {
                         Text(
-                            tr("Brak jeszcze pomiarów $operator. Pojawią się, gdy użytkownicy BTMap je prześlą.", "No $operator measurements yet. They will appear once BTMap users send them."),
+                            tr("Brak jeszcze pomiarów $operator. Pojawią się, gdy użytkownicy BTMap je prześlą.", "No $operator measurements yet. They will appear once BTMap users send them.", "Вимірювань $operator ще немає. Вони з’являться, коли їх надішлють користувачі BTMap."),
                             style = MaterialTheme.typography.bodySmall, color = colors.muted,
                         )
                     }
@@ -365,7 +365,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     Text(
                         when {
                             !consent -> tr("Twoje pomiary nie są wysyłane — włącz w Ustawienia → Pomiary", "Your measurements are not being sent — turn it on in Settings → Measurements")
-                            pending > 0 -> tr("Twoje pomiary czekające na wysłanie: $pending", "Your measurements waiting to be sent: $pending")
+                            pending > 0 -> tr("Twoje pomiary czekające na wysłanie: $pending", "Your measurements waiting to be sent: $pending", "Ваші вимірювання чекають на надсилання: $pending")
                             else -> tr("Twoje pomiary są wysłane", "Your measurements are sent")
                         },
                         style = MaterialTheme.typography.labelSmall, color = colors.faint,
@@ -550,8 +550,8 @@ private fun TripRow(t: List<TrackPoint>, selected: Boolean, onClick: () -> Unit,
                 listOfNotNull(
                     "%.1f km".format(Lang.locale, km),
                     if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min",
-                    tr("zmian komórki: $changes", "cell changes: $changes"),
-                    avg?.let { tr("śr. $it dBm", "avg $it dBm") },
+                    tr("zmian komórki: $changes", "cell changes: $changes", "змін соти: $changes"),
+                    avg?.let { tr("śr. $it dBm", "avg $it dBm", "сер. $it dBm") },
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium, color = colors.muted,
             )

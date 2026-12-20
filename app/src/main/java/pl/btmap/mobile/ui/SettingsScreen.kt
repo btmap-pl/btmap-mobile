@@ -206,7 +206,7 @@ fun SettingsScreen(
 private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOpen: (SettingsPage) -> Unit) {
     val accent = Btmap.colors.accent
     val theme = when (settings.theme) { ThemeMode.SYSTEM -> "Auto"; ThemeMode.LIGHT -> tr("Jasny", "Light"); ThemeMode.DARK -> tr("Ciemny", "Dark") }
-    val language = when (settings.language) { AppLanguage.SYSTEM -> "Auto"; AppLanguage.PL -> "Polski"; AppLanguage.EN -> "English" }
+    val language = when (settings.language) { AppLanguage.SYSTEM -> "Auto"; AppLanguage.PL -> "Polski"; AppLanguage.EN -> "English"; AppLanguage.UK -> "Українська" }
     val notification = listOfNotNull(
         tr("sygnał", "signal").takeIf { settings.notificationSignal },
         tr("stacja", "station").takeIf { settings.notificationStation },
@@ -220,20 +220,20 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
     val dbInfo = remember(settings.database, dbState, dbVersion) { core.stations.info(settings.database) }
     val dbSummary = when (val st = dbState) {
         is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…")
-        else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations") } ?: tr("nie pobrano", "not downloaded"))
+        else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations", "${formatCount(it.sites)} станцій") } ?: tr("nie pobrano", "not downloaded"))
     }
     val user by rememberAccount().user.collectAsStateWithLifecycle()
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
-        Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Icon(Icons.Outlined.AccountCircle, null, tint = c) },
+        Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts", "${it.nick} · ${it.points} балів") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Icon(Icons.Outlined.AccountCircle, null, tint = c) },
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
-        Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language")) { c -> ThemeIcon(c) },
-        Triple(SettingsPage.MEASUREMENTS, tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background")) { c -> LiveIcon(c) },
+        Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language", "Тема: $theme · мова: $language")) { c -> ThemeIcon(c) },
+        Triple(SettingsPage.MEASUREMENTS, tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background", "Оновлення кожні ${settings.liveRefreshMs / 1000} с · у фоні економно")) { c -> LiveIcon(c) },
         Triple(SettingsPage.NOTIFICATION, tr("Pasma, $notification", "Bands, $notification")) { c -> Icon(Icons.Outlined.Notifications, null, tint = c) },
         Triple(SettingsPage.DATA, tr("$logSize w logu · ${core.dictionary.size} nauczonych", "$logSize in log · ${core.dictionary.size} learned")) { c -> LogIcon(c) },
         Triple(SettingsPage.BANDS, bandsSummary(settings)) { c -> BandLockIcon(c) },
         Triple(SettingsPage.TOOLS, toolsSummary(settings)) { c -> Icon(Icons.Outlined.Build, null, tint = c) },
         // Reads the modem's own logs (Qualcomm DIAG), which needs root.
-        Triple(SettingsPage.ABOUT, tr("Wersja ${BuildConfig.VERSION_NAME} · MIT", "Version ${BuildConfig.VERSION_NAME} · MIT")) { c -> Icon(Icons.Outlined.Info, null, tint = c) },
+        Triple(SettingsPage.ABOUT, tr("Wersja ${BuildConfig.VERSION_NAME} · MIT", "Version ${BuildConfig.VERSION_NAME} · MIT", "Версія ${BuildConfig.VERSION_NAME} · MIT")) { c -> Icon(Icons.Outlined.Info, null, tint = c) },
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { i, (page, subtitle, icon) ->
@@ -309,7 +309,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
                             running != null -> tr("Pobieranie…", "Downloading…")
                             failed != null -> tr("Pobieranie nie powiodło się", "Download failed")
                             info == null -> tr("Nie pobrano", "Not downloaded")
-                            else -> tr("Zaktualizowano ${relativeTime(info.updatedAtMillis)}", "Updated ${relativeTime(info.updatedAtMillis)}")
+                            else -> tr("Zaktualizowano ${relativeTime(info.updatedAtMillis)}", "Updated ${relativeTime(info.updatedAtMillis)}", "Оновлено ${relativeTime(info.updatedAtMillis)}")
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = when {
@@ -837,10 +837,10 @@ private fun relativeTime(millis: Long): String {
     val minutes = (System.currentTimeMillis() - millis) / 60_000
     return when {
         minutes < 1 -> tr("przed chwilą", "just now")
-        minutes < 60 -> tr("$minutes min temu", "$minutes min ago")
-        minutes < 24 * 60 -> tr("${minutes / 60} godz. temu", "${minutes / 60} h ago")
+        minutes < 60 -> tr("$minutes min temu", "$minutes min ago", "$minutes хв тому")
+        minutes < 24 * 60 -> tr("${minutes / 60} godz. temu", "${minutes / 60} h ago", "${minutes / 60} год тому")
         minutes < 48 * 60 -> tr("wczoraj", "yesterday")
-        else -> tr("${minutes / (24 * 60)} dni temu", "${minutes / (24 * 60)} days ago")
+        else -> tr("${minutes / (24 * 60)} dni temu", "${minutes / (24 * 60)} days ago", "${minutes / (24 * 60)} дн. тому")
     }
 }
 
@@ -1662,7 +1662,7 @@ private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings
     Spacer(Modifier.height(14.dp))
     Label(tr("Język", "Language"))
     Segmented(
-        options = listOf(AppLanguage.SYSTEM to "Auto", AppLanguage.PL to "Polski", AppLanguage.EN to "English"),
+        options = listOf(AppLanguage.SYSTEM to "Auto", AppLanguage.PL to "PL", AppLanguage.EN to "EN", AppLanguage.UK to "UA"),
         selected = settings.language,
         onSelect = { lang -> onChange { it.copy(language = lang) } },
     )
@@ -1740,7 +1740,7 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
     val pending = (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).core.coverage.pending
     ToggleRow(
         tr("Mapa zasięgu", "Coverage map"),
-        if (settings.coverageConsent == true) tr("Wysyłam anonimowe pomiary · w kolejce: $pending", "Sending anonymous measurements · queued: $pending") else tr("Udostępniaj anonimowe pomiary do wspólnej mapy", "Share anonymous measurements for the shared map"),
+        if (settings.coverageConsent == true) tr("Wysyłam anonimowe pomiary · w kolejce: $pending", "Sending anonymous measurements · queued: $pending", "Надсилаю анонімні вимірювання · у черзі: $pending") else tr("Udostępniaj anonimowe pomiary do wspólnej mapy", "Share anonymous measurements for the shared map"),
         settings.coverageConsent == true,
     ) { on -> onChange { it.copy(coverageConsent = on) } }
     if (settings.coverageConsent == true) CoverageSharingSettings(settings, onChange)
@@ -1866,7 +1866,7 @@ private fun ServerSettings(settings: Settings, onChange: ((Settings) -> Settings
                         health.optString("version").takeIf { it.isNotEmpty() }?.let { append(" · BTMap $it") }
                         towers?.let { append(tr(" · $it stacji", " · $it stations")) }
                     }
-                }.getOrElse { false to tr("Brak połączenia: ${it.message ?: it.javaClass.simpleName}", "No connection: ${it.message ?: it.javaClass.simpleName}") }
+                }.getOrElse { false to tr("Brak połączenia: ${it.message ?: it.javaClass.simpleName}", "No connection: ${it.message ?: it.javaClass.simpleName}", "Немає з’єднання: ${it.message ?: it.javaClass.simpleName}") }
                 checking = false
             }
         }
@@ -2137,7 +2137,7 @@ private fun DiagnosticsButton(label: String, primary: Boolean) {
     }
     saved?.let {
         Spacer(Modifier.height(6.dp))
-        Hint(tr("Zapisano w Pobranych: $it", "Saved to Downloads: $it"))
+        Hint(tr("Zapisano w Pobranych: $it", "Saved to Downloads: $it", "Збережено в Завантаження: $it"))
     }
 }
 

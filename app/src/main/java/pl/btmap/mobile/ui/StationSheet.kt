@@ -368,7 +368,7 @@ private fun BandsTab(op: TowerOperator?) {
                             Text(techLabel(tech), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
                                 tr("${list.size} ${plural(list.size, "pasmo", "pasma", "pasm")}", "${list.size} band${if (list.size == 1) "" else "s"}") +
-                                    (list.mapNotNull { it.entryDate }.maxOrNull()?.let { tr(" · wpis UKE ${dmy(it)}", " · UKE entry ${dmy(it)}") } ?: ""),
+                                    (list.mapNotNull { it.entryDate }.maxOrNull()?.let { tr(" · wpis UKE ${dmy(it)}", " · UKE entry ${dmy(it)}", " · запис UKE ${dmy(it)}") } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             )
                         }
@@ -813,7 +813,7 @@ private fun geoUri(lat: Double, lng: Double) = "geo:%.6f,%.6f?q=%.6f,%.6f".forma
 private fun distanceText(fix: GeoFix, lat: Double, lng: Double): String {
     val d = Geo.distanceMeters(fix.lat, fix.lng, lat, lng)
     val dir = compass(Geo.bearing(fix.lat, fix.lng, lat, lng))
-    return tr("${formatDistance(d)} od Ciebie, na $dir", "${formatDistance(d)} from you, to the $dir")
+    return tr("${formatDistance(d)} od Ciebie, na $dir", "${formatDistance(d)} from you, to the $dir", "${formatDistance(d)} від вас, напрямок $dir")
 }
 
 private fun compass(bearing: Double): String {

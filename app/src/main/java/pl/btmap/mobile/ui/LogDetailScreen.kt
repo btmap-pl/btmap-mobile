@@ -273,7 +273,7 @@ private fun WhereCaughtCard(entry: LogEntry, station: Station?, modifier: Modifi
         Spacer(Modifier.height(8.dp))
         Legend(colors.accent, tr("ostatnio tutaj · ${clock.format(Date(entry.lastSeenMillis))}", "last here · ${clock.format(Date(entry.lastSeenMillis))}"))
         if (best != null) Legend(colors.good, tr("najlepszy odbiór${entry.bestDbm?.let { " · $it dBm" } ?: ""}", "best reception${entry.bestDbm?.let { " · $it dBm" } ?: ""}"), ring = true)
-        if (station != null) Legend(colors.bad, tr("stacja · ${station.address}", "station · ${station.address}"), triangle = true)
+        if (station != null) Legend(colors.bad, tr("stacja · ${station.address}", "station · ${station.address}", "станція · ${station.address}"), triangle = true)
         Spacer(Modifier.height(4.dp))
         Text(
             "%.5f°  %.5f°".format(Locale.ROOT, last.lat, last.lng) + (last.accuracyMeters?.let { tr(" · ±${it.toInt()} m", " · ±${it.toInt()} m") } ?: ""),
