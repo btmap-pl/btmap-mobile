@@ -122,7 +122,7 @@ private val TECHS = listOf("5G", "LTE", "UMTS", "GSM")
 
 /** Band codes the server's band plan understands, with a readable label. */
 private val BAND_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
-    "LTE" to listOf("b28" to "700 MHz · B28", "b20" to "800 MHz · B20", "b8" to "900 MHz · B8", "b3" to "1800 MHz · B3", "b1" to "2100 MHz · B1", "b7" to "2600 MHz · B7", "b38" to "2600 TDD · B38"),
+    "LTE" to listOf("b28" to "700 MHz · B28", "b20" to "800 MHz · B20", "b8" to "900 MHz · B8", "b3" to "1800 MHz · B3", "b1" to "2100 MHz · B1", "b40" to "2300 TDD · B40", "b7" to "2600 MHz · B7", "b38" to "2600 TDD · B38"),
     "5G" to listOf("n28" to "700 MHz · n28", "n20" to "800 MHz · n20", "n8" to "900 MHz · n8", "n3" to "1800 MHz · n3", "n1" to "2100 MHz · n1", "n38" to "2600 TDD · n38", "n78" to "3500 MHz · n78"),
     "UMTS" to listOf("B8" to "900 MHz · B8", "B1" to "2100 MHz · B1"),
     "GSM" to listOf("GSM900" to "900 MHz", "GSM1800" to "1800 MHz · DCS"),
@@ -139,8 +139,16 @@ private val PROVINCES = listOf(
 )
 
 /** The band code of a btmap.pl band ("1800" LTE → "b3"). */
-private fun bandCode(tech: String, mhz: String): String? = when (tech.uppercase()) {
-    "LTE", "IOT" -> mapOf("700" to "b28", "800" to "b20", "900" to "b8", "1800" to "b3", "2100" to "b1", "2600" to "b7")[mhz]
+private fun bandCode(tech: String, stored: String): String? {
+    // Stored as a code ("b3", "n78", "B1", "GSM900"), a label ("1800 (b3)", "3500 (n78 C-Band)") or plain MHz.
+    val t = tech.uppercase()
+    Regex("\\(([bnB]\\d+)").find(stored)?.groupValues?.get(1)?.let { return if (t == "UMTS") it.uppercase() else it.lowercase() }
+    if (stored.matches(Regex("[bn]\\d+|B\\d+|GSM(900|1800)"))) return stored
+    return bandCodeOfMhz(tech, Regex("\\d+").find(stored)?.value ?: return null)
+}
+
+private fun bandCodeOfMhz(tech: String, mhz: String): String? = when (tech.uppercase()) {
+    "LTE", "IOT" -> mapOf("700" to "b28", "800" to "b20", "900" to "b8", "1800" to "b3", "2100" to "b1", "2300" to "b40", "2600" to "b7")[mhz]
     "5G" -> mapOf("700" to "n28", "800" to "n20", "900" to "n8", "1800" to "n3", "2100" to "n1", "2600" to "n38", "3500" to "n78", "3600" to "n78")[mhz]
     "UMTS" -> mapOf("900" to "B8", "2100" to "B1")[mhz]
     "GSM" -> mapOf("900" to "GSM900", "1800" to "GSM1800")[mhz]
@@ -198,7 +206,8 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     var source by remember { mutableStateOf("") }
     val cells = remember {
         mutableStateListOf<EditCell>().apply {
-            op0?.bands.orEmpty().filter { it.nodeId != null || it.cellId != null || it.pci != null }.forEach { b ->
+            // Editing a BTMap station: all its cells, band-only ones included.
+            op0?.bands.orEmpty().filter { tower?.isCommunity == true || it.nodeId != null || it.cellId != null || it.pci != null }.forEach { b ->
                 val code = bandCode(b.tech, b.band) ?: return@forEach
                 add(EditCell(b.tech.uppercase().let { if (it == "IOT") "LTE" else it }, code, b.nodeId?.toString().orEmpty(), b.cellId?.toString().orEmpty(), b.pci?.toString().orEmpty(), b.earfcn?.toString().orEmpty(), b.azimuth?.toString().orEmpty(), mode = b.mode ?: "NSA"))
             }
@@ -208,8 +217,8 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     val photoUris = remember { mutableStateListOf<android.net.Uri>() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(3),
-    ) { uris -> uris.forEach { if (photoUris.size < 3 && it !in photoUris) photoUris.add(it) } }
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(10),
+    ) { uris -> uris.forEach { if (photoUris.size < 10 && it !in photoUris) photoUris.add(it) } }
     // A point picked on the map: the operator's own UKE/BTMap entry (then the station is built
     // from it) or another operator's mast (then only the place and structure are shared).
     var picked by remember { mutableStateOf<BtmapTower?>(null) }
@@ -259,7 +268,8 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
             else -> null
         }
         // Cells are optional (place, address and photos can go first); a cell that is there needs its PCI and channel.
-        else -> if (cells.any { it.pci.isEmpty() || it.earfcn.isEmpty() }) tr("Każda komórka potrzebuje PCI i kanału albo usuń ją.", "Every cell needs a PCI and a channel, or remove it.") else null
+        // Only the band is needed; PCI, channel and cell id are checked by the server when given.
+        else -> null
     }
 
     fun submit() {
@@ -460,7 +470,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                 style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             )
                             // Photos join the station once the submission is approved.
-                            Text(tr("Zdjęcia (opcjonalnie, do 3)", "Photos (optional, up to 3)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(tr("Zdjęcia (opcjonalnie, do 10)", "Photos (optional, up to 10)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 photoUris.forEach { uri ->
                                     Box {
@@ -471,7 +481,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                         ) { Icon(Icons.Outlined.Close, tr("Usuń zdjęcie", "Remove photo"), tint = Color.White, modifier = Modifier.size(16.dp)) }
                                     }
                                 }
-                                if (photoUris.size < 3) Box(
+                                if (photoUris.size < 10) Box(
                                     Modifier.size(96.dp).clip(RoundedCornerShape(16.dp)).background(colors.accent.copy(alpha = 0.12f))
                                         .clickable { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                     contentAlignment = Alignment.Center,
@@ -596,7 +606,8 @@ private fun bandLabel(c: EditCell): String =
 @Composable
 private fun CellSummary(cell: EditCell, open: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
     val colors = Btmap.colors
-    val incomplete = cell.pci.isEmpty() || cell.earfcn.isEmpty()
+    // Band only is fine; the card just says which numbers are still unknown.
+    val incomplete = false
     val shape = RoundedCornerShape(22.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(colors.card)
@@ -616,7 +627,7 @@ private fun CellSummary(cell: EditCell, open: Boolean, onToggle: () -> Unit, onD
                     cell.azimuth.takeIf(String::isNotEmpty)?.let { "$it°" },
                 )
                 Text(
-                    if (incomplete) tr("Uzupełnij PCI i kanał", "Fill in PCI and channel") else parts.joinToString(" · "),
+                    parts.joinToString(" · ").ifEmpty { tr("Tylko pasmo · dotknij, aby dodać dane komórki", "Band only · tap to add cell data") },
                     style = MaterialTheme.typography.bodySmall, color = if (incomplete) colors.poor else colors.muted,
                 )
             }

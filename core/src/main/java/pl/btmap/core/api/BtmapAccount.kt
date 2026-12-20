@@ -283,7 +283,7 @@ data class StationDraft(
     val editorNote: String = "",
     val cells: List<CellDraft>,
     val sourceTowerId: String? = null,
-    /** JPEG photos (at most 3) that join the station once the submission is approved. */
+    /** JPEG photos (at most 10) that join the station once the submission is approved. */
     val photos: List<ByteArray> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -304,7 +304,7 @@ data class StationDraft(
         put("technologies", JSONArray(cells.map { it.tech }.distinct()))
         put("cells", JSONArray(cells.map { it.toJson() }))
         put("sourceTowerId", sourceTowerId ?: JSONObject.NULL)
-        put("photos", JSONArray(photos.take(3).map { JSONObject().put("imageBase64", "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }))
+        put("photos", JSONArray(photos.take(10).map { JSONObject().put("imageBase64", "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }))
     }
 }
 

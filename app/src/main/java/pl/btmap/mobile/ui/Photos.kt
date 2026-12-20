@@ -264,7 +264,8 @@ internal fun PhotoViewer(tower: BtmapTower, photos: List<TowerPhoto>, start: Int
                         Dot()
                         if (p.isPending) Text(tr("Czeka na akceptację administratora", "Awaiting approval"), color = Color(0xFFFFC94D), style = MaterialTheme.typography.labelLarge)
                         else Row(
-                            Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = canEdit && !p.isMain) {
+                            // Anyone signed in may propose the main photo (an administrator's choice applies at once).
+                            Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = user != null && !p.isMain) {
                                 scope.launch {
                                     runCatching { account.setMainPhoto(tower.id, p.id) }
                                         .onSuccess { Toast.makeText(context, it.note ?: tr("Ustawiono jako zdjęcie główne", "Set as the main photo"), Toast.LENGTH_LONG).show(); onChanged() }
@@ -276,7 +277,7 @@ internal fun PhotoViewer(tower: BtmapTower, photos: List<TowerPhoto>, start: Int
                             Icon(if (p.isMain) Icons.Filled.Star else StarOutline, null, tint = Color(0xFFFFC94D), modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                if (p.isMain) tr("Główne zdjęcie", "Main photo") else if (canEdit) tr("Ustaw jako główne", "Set as main") else tr("Zdjęcie", "Photo"),
+                                if (p.isMain) tr("Główne zdjęcie", "Main photo") else if (user != null) tr("Ustaw jako główne", "Set as main") else tr("Zdjęcie", "Photo"),
                                 color = Color(0xFFFFC94D), style = MaterialTheme.typography.labelLarge,
                             )
                         }
