@@ -15,9 +15,11 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pl.btmap.core.api.NodeKey
 import pl.btmap.core.api.Station
+import pl.btmap.core.location.Geo
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.Bands
+import pl.btmap.core.radio.CellRange
 import pl.btmap.core.radio.Operators
 import java.util.Locale
 import java.io.InputStream
@@ -77,19 +79,34 @@ class StationRepository(context: Context) {
 
     fun info(source: StationSource): SourceInfo? = runCatching { db.info(source) }.getOrNull()
 
-    /** Identity and station of a neighbour cell found by channel + PCI. */
-    data class NeighbourMatch(val station: Station, val nodeId: Long?, val localCellId: Long?, val areaCode: Int?)
+    /**
+     * Identity and station of a neighbour cell found by channel + PCI. Not [sure] when it is only
+     * the likeliest of several stations or further than such a cell is usually heard.
+     */
+    data class NeighbourMatch(val station: Station?, val nodeId: Long?, val localCellId: Long?, val areaCode: Int?, val sure: Boolean = true)
 
-    /** Neighbour cell (reported without a cell id) on [channel]/[pci], nearest to the phone. Off the main thread. */
-    fun findNeighbour(plmn: Plmn, rat: Rat, channel: Int, pci: Int, lat: Double, lng: Double): NeighbourMatch? {
-        for (source in lookupOrder()) {
-            val m = runCatching {
-                db.findByPhysical(source, plmn.mcc.toInt(), plmn.mnc.toInt(), rat, channel, pci, lat, lng)
-            }.getOrNull() ?: continue
-            val key = NodeKey(plmn, rat, m.node ?: -1)
-            return NeighbourMatch(toStation(source, key, m.site), m.node, m.cid, m.area)
+    /** A neighbour as measured: network, channel and PCI. */
+    data class Measured(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int)
+
+    /**
+     * Stations of the neighbours measured together at [lat],[lng]; [serving] are the places of the
+     * stations the phone is connected to. A cell missing from the result is in no database.
+     * Off the main thread.
+     */
+    fun findNeighbours(cells: List<Measured>, lat: Double, lng: Double, serving: List<Pair<Double, Double>> = emptyList()): Map<Measured, NeighbourMatch> {
+        val candidates = cells.distinct().associateWith { c ->
+            lookupOrder().firstNotNullOfOrNull { source ->
+                runCatching { db.findByPhysical(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng) }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.map { m -> NeighbourPicker.Candidate(m.site.lat, m.site.lng, Geo.distanceMeters(lat, lng, m.site.lat, m.site.lng) / 1000.0, source to m) }
+            }.orEmpty()
         }
-        return null
+        return candidates.mapNotNull { (cell, own) ->
+            val others = candidates.filter { (other, _) -> other != cell && other.plmn == cell.plmn }.values.toList()
+            val choice = NeighbourPicker.pick(own, others, serving, CellRange.maxKm(cell.rat, cell.channel)) ?: return@mapNotNull null
+            val (source, m) = choice.candidate.value
+            cell to NeighbourMatch(toStation(source, NodeKey(cell.plmn, cell.rat, m.node ?: -1), m.site), m.node, m.cid, m.area, choice.sure)
+        }.toMap()
     }
 
     /** The user's own file first (it is what they trust for their area), then the downloaded database. */

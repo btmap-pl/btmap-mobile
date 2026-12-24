@@ -1,7 +1,6 @@
 package pl.btmap.core.telephony
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +43,8 @@ class CellDictionaryTest {
         assertNull(dict.enrich(play, n78).identity.cid)
         dict.here = zyrardow
         assertNull(dict.enrich(play, b3).identity.cid)
+        // Still there as a guess for a cell no database knows.
+        assertEquals(6_000_001L, dict.lookupAnywhere(play, Rat.LTE, 1300, 55)?.cid)
 
         // Low bands reach further, but not 30 km.
         dict.here = warsaw
@@ -71,11 +72,8 @@ class CellDictionaryTest {
     }
 
     @Test
-    fun `range follows the band and a tie between two stations is no match`() {
+    fun `the usual range follows the band`() {
         assertTrue(CellRange.maxKm(Rat.NR, 636666) < CellRange.maxKm(Rat.LTE, 1300))
         assertTrue(CellRange.maxKm(Rat.LTE, 6300) <= 20.0)
-        assertTrue(CellRange.isClear(2.0, null))
-        assertTrue(CellRange.isClear(2.0, 9.0))
-        assertFalse(CellRange.isClear(3.0, 4.0))
     }
 }

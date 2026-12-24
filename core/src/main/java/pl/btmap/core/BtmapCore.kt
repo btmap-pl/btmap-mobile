@@ -364,18 +364,31 @@ class BtmapCore(
         }
     }
 
-    /** Names measured neighbours (channel + PCI) from the station database, near the current position. */
+    /**
+     * Names measured neighbours (channel + PCI) from the station database. They are looked up
+     * together: cells that fit one mast support each other (see NeighbourPicker).
+     */
     private fun resolveNeighbours(snap: NetworkSnapshot) {
-        val fix = _state.value.fix ?: return
+        val state = _state.value
+        val fix = state.fix ?: return
         val keys = snap.sims.flatMap { sim ->
             val plmn = sim.registeredPlmn ?: sim.simPlmn
             sim.cells.filter { it.role == CellRole.NEIGHBOUR }.mapNotNull { NeighbourKey.of(it, plmn, fix) }
-        }.distinct().filter { it !in _state.value.neighbours }
-        if (keys.isEmpty()) return
+        }.distinct()
+        if (keys.all { it in state.neighbours }) return
+        val serving = snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.mapNotNull(state::stationOf) }.map { it.lat to it.lng }.distinct()
         scope.launch(Dispatchers.IO) {
-            val found = keys.associateWith { k -> stations.findNeighbour(k.plmn, k.rat, k.channel, k.pci, fix.lat, fix.lng) }
+            val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci) }
+            val matches = stations.findNeighbours(cells.values.toList(), fix.lat, fix.lng, serving)
+            val found = keys.associateWith { k -> matches[cells.getValue(k)] ?: learnedMatch(k) }
             _state.update { it.copy(neighbours = (it.neighbours + found).let { m -> if (m.size > 2_000) found else m }) }
         }
+    }
+
+    /** A neighbour no database lists, by the cell the phone once learned with the same channel and PCI. */
+    private fun learnedMatch(k: NeighbourKey): StationRepository.NeighbourMatch? {
+        val id = dictionary.lookupAnywhere(k.plmn, k.rat, k.channel, k.pci) ?: return null
+        return StationRepository.NeighbourMatch(NodeKey.of(id)?.let(stations::find), id.nodeId, id.localCellId?.toLong(), id.areaCode, sure = false)
     }
 
     private fun lookup(candidates: List<NodeKey>) {

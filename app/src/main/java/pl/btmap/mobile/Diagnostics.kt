@@ -56,7 +56,7 @@ object Diagnostics {
                     appendLine(
                         "  ${cell.role} ${id.rat} plmn=${id.plmn} ch=${id.channel} pci=${id.physicalId} cid=${id.cid} node=${id.nodeLabel} " +
                             "tac=${id.areaCode} band=${id.band?.shortName} learned=${id.learned} dbm=${cell.signal.mainDbm} rsrq=${cell.signal.rsrq} snr=${cell.signal.snr} " +
-                            "stacja=${state.stationOf(cell)?.stationId ?: n?.station?.stationId ?: "-"}",
+                            "stacja=${state.stationOf(cell)?.stationId ?: n?.station?.stationId ?: "-"}${if (n?.sure == false) " (niepewne)" else ""}",
                     )
                 }
             }

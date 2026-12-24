@@ -13,9 +13,11 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - **Ranking.** You can choose to be listed among the top contributors on btmap.pl.
 
 ### Fixed
-- **Neighbours named after stations far away.** A neighbour is matched by channel and PCI only
-  within the range of its band (5 km for n78, 20 km for low bands), not at all when two stations
-  fit equally well, and learned cells are used only near the place where they were learned.
+- **Neighbours named after the wrong station.** A neighbour is known only by channel and PCI, which
+  repeat across the country. The likeliest station is now chosen: nearer ones first, and masts that
+  several measured cells fit. Nothing is hidden by distance: every neighbour stays listed, with the
+  distance to its station, and a doubtful match is marked "uncertain". Learned cells no longer
+  rename neighbours in another town.
 
 ## [0.1.0-beta.21] - 2026-12-20
 

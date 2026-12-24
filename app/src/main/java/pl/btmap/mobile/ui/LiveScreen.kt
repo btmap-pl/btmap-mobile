@@ -678,12 +678,20 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     val dbm = cell.signal.mainDbm
     // Neighbours come without a cell id; the station database names them by channel + PCI.
     val match = state.neighbourOf(cell, simPlmn)
+    val station = state.stationOf(cell) ?: match?.station
+    val away = station?.let { s -> state.fix?.let { Geo.distanceMeters(it.lat, it.lng, s.lat, s.lng) } }
+    // Every neighbour is named, however far; a doubtful choice between stations says so.
+    val subtitle = listOfNotNull(
+        station?.address, away?.let(::formatDistance),
+        if (match?.sure == false) tr("niepewne", "uncertain") else null,
+    ).joinToString(" · ")
     val nodeLabel = id.nodeLabel ?: match?.nodeId?.let { node -> match.localCellId?.let { "$node:$it" } ?: node.toString() }
     ListRow(
         badge = (if (id.rat == Rat.NR) "5G " else if (id.rat != Rat.LTE) id.rat.generation + " " else "") + (id.band?.label ?: "?"),
         badgeStyle = PillStyle.OUTLINED,
         title = listOfNotNull(id.physicalId?.let { "${physicalLabel(id.rat)} $it" }, nodeLabel).joinToString("  "),
-        subtitle = state.stationOf(cell)?.address ?: match?.station?.address,
+        subtitle = subtitle.takeIf { it.isNotEmpty() },
+        subtitleMuted = match?.sure == false,
         channel = id.channel,
         dbm = dbm,
         quality = powerQuality(dbm, id.rat),
@@ -701,6 +709,7 @@ private fun ListRow(
     dbm: Int?,
     quality: Quality?,
     trailing: String?,
+    subtitleMuted: Boolean = false,
 ) {
     Column(Modifier.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -717,7 +726,7 @@ private fun ListRow(
         }
         subtitle?.let {
             Text(
-                it, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.accent,
+                it, style = MaterialTheme.typography.bodySmall, color = if (subtitleMuted) Btmap.colors.muted else Btmap.colors.accent,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 86.dp, top = 2.dp),
             )
         }

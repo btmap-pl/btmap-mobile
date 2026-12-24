@@ -67,6 +67,13 @@ class CellDictionary(private val file: File? = null) {
         return byPhysical[Key(p, rat, channel ?: return null, physicalId ?: return null)]?.takeIf(::isNear)?.id
     }
 
+    /**
+     * The last cell learned with this channel and PCI, wherever that was: only a guess, for a
+     * neighbour that no station database knows.
+     */
+    fun lookupAnywhere(plmn: Plmn?, rat: Rat, channel: Int, physicalId: Int): CellIdentity? =
+        plmn?.numeric?.let { byPhysical[Key(it, rat, channel, physicalId)]?.id }
+
     /** Bandwidth learned for exactly this cell (its cell id is known), wherever that was. */
     fun bandwidthOf(plmn: Plmn?, id: CellIdentity): Int? {
         val p = (id.plmn ?: plmn)?.numeric ?: return null

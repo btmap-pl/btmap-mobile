@@ -4,10 +4,8 @@ import pl.btmap.core.model.Band
 import pl.btmap.core.model.Rat
 
 /**
- * How far a cell can realistically be heard, by its frequency. Neighbours are reported only by
- * channel + PCI, and PCIs repeat every few kilometres of a dense network, so a match is accepted
- * only from a station the phone can actually hear: n78 from a city 30 km away is another cell
- * that happens to share the number.
+ * How far a cell is usually heard, by its frequency. Not a limit: from further away a neighbour,
+ * known only by channel + PCI, is still named, but the match is marked as uncertain.
  */
 object CellRange {
     fun maxKm(downlinkMhz: Double?): Double = when {
@@ -28,10 +26,4 @@ object CellRange {
             Rat.GSM -> Bands.gsm(channel)
         },
     )
-
-    /**
-     * Whether a match at [firstKm] can be trusted when the next station with the same channel and
-     * PCI is at [secondKm]: with both at a similar distance it cannot be told which one is heard.
-     */
-    fun isClear(firstKm: Double, secondKm: Double?): Boolean = secondKm == null || secondKm >= firstKm * 2
 }

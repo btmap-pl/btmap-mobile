@@ -59,7 +59,7 @@ class NtmImportTest {
         assertNull(repo.find(NodeKey(Plmn("226", "10"), Rat.LTE, 95001)))
 
         // Neighbours by channel + PCI near the phone.
-        val neighbour = repo.findNeighbour(Plmn("226", "10"), Rat.LTE, 6350, 31, 47.49, 23.79)
+        val neighbour = StationRepository.Measured(Plmn("226", "10"), Rat.LTE, 6350, 31).let { repo.findNeighbours(listOf(it), 47.49, 23.79)[it] }
         assertEquals(96001L, neighbour?.nodeId)
         assertTrue(repo.sitesIn(47.0, 23.0, 48.0, 25.0).isNotEmpty())
 
