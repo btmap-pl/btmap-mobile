@@ -213,8 +213,10 @@ class CellMonitor(
         parsed.filter(Cell::isServing).forEach {
             dictionary.learn(plmn, it, trustedBandwidth = it.role == CellRole.PRIMARY && bandwidths.isNotEmpty())
         }
+        // The PCI of the 5G leg as the modem configured it, to tell the leg from other measured 5G cells.
+        val legPci = physicalChannels()?.get(sub.simSlotIndex)?.firstOrNull { !it.primary && it.rat == Rat.NR }?.pci
         val enriched = parsed.map { if (it.isServing) it else dictionary.enrich(plmn, it) }
-        val cells = (if (dataRat == Rat.NR) enriched else withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn))
+        val cells = (if (dataRat == Rat.NR) enriched else withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn, legPci))
             .sortedWith(compareBy<Cell>({ it.role.ordinal }, { -(it.signal.mainDbm ?: -200) }))
 
         val modem = physicalChannels()?.get(sub.simSlotIndex)
@@ -379,6 +381,7 @@ class CellMonitor(
         signal: SignalStrength?,
         display: Int?,
         plmn: Plmn?,
+        legPci: Int? = null,
     ): List<Cell> {
         if (cells.any { it.rat == Rat.NR && it.role != CellRole.NEIGHBOUR }) return cells
         // 5G (and its signal classes) exists from Android 10.
@@ -390,17 +393,20 @@ class CellMonitor(
         if (nrSignal == null) {
             // MIUI/MediaTek list the EN-DC leg as an unregistered NR cell: that measured cell is the leg.
             if (!nsa) return cells
-            val leg = cells.filter { it.rat == Rat.NR }.maxByOrNull { it.signal.ssRsrp ?: -200 } ?: return cells
+            val leg = cells.filter { it.rat == Rat.NR && (legPci == null || it.identity.physicalId == legPci) }.maxByOrNull { it.signal.ssRsrp ?: -200 } ?: return cells
             return cells.map { if (it === leg) it.copy(role = CellRole.SECONDARY) else it }
         }
         val parsed = nrSignal
         if (!nsa && cells.none { it.role == CellRole.PRIMARY && it.rat == Rat.LTE }) return cells
         // Best measured NR neighbour on the anchor's PLMN is usually the NSA leg; borrow its identity.
-        val neighbour = cells.filter { it.rat == Rat.NR }.maxByOrNull { it.signal.ssRsrp ?: -200 }
+        // When the modem names the leg's PCI, only the cell with that PCI is the leg; others stay neighbours.
+        val measured = cells.filter { it.rat == Rat.NR }
+        val neighbour = measured.filter { legPci == null || it.identity.physicalId == legPci }.maxByOrNull { it.signal.ssRsrp ?: -200 }
+        val channel = measured.mapNotNull { it.identity.channel }.distinct().singleOrNull()
         val leg = Cell(
             identity = neighbour?.identity ?: CellIdentity(
                 rat = Rat.NR, plmn = plmn, cid = null, nodeId = null, localCellId = null,
-                areaCode = null, physicalId = null, channel = null, band = null,
+                areaCode = null, physicalId = legPci, channel = channel, band = pl.btmap.core.radio.Bands.nr(channel),
             ),
             signal = parsed,
             role = CellRole.SECONDARY,
