@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Since Android 11 an app sees only the packages it names. Without this Shizuku looked "not
+         installed" until its service was running (then it contacts us and becomes visible). -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application
         android:name=".BtmapApp"
         android:allowBackup="false"

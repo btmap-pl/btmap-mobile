@@ -4,6 +4,13 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Shizuku shown as not installed.** On Android 11 and newer the app could not see Shizuku until
+  its service was running and offered to install it again. It now says that the service is not
+  running and opens Shizuku.
+
 ## [0.1.0-beta.22] - 2026-12-24
 
 ### Added

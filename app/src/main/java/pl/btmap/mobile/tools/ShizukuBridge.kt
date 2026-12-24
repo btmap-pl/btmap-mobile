@@ -69,15 +69,16 @@ class ShizukuBridge(context: Context) {
     }
 
     private fun compute(): Status {
-        if (!isInstalled()) return Status.NOT_INSTALLED
+        // A service that answers is there, whatever the package manager lets us see.
         val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
-        if (!alive) return Status.NOT_RUNNING
+        if (!alive) return if (isInstalled()) Status.NOT_RUNNING else Status.NOT_INSTALLED
         val granted = runCatching {
             !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
         return if (granted) Status.READY else Status.NO_PERMISSION
     }
 
+    /** Needs the package named in the manifest's `<queries>` (Android 11+). */
     private fun isInstalled(): Boolean = runCatching {
         appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
         true
