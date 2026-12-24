@@ -251,6 +251,7 @@ class BtmapCore(
                         if (log.record(snap, _state.value.fix)) scope.launch(Dispatchers.IO) { runCatching { log.flush() } }
                         resolveStations(snap)
                         resolveNeighbours(snap)
+                        listServingNodes(snap)
                         if (coverageEnabled) coverage.record(_state.value)
                         recordTrack()
                         _samples.tryEmit(_state.value)
@@ -352,6 +353,17 @@ class BtmapCore(
         lookupCells(snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.map { it.identity } })
     }
 
+    /** Loads the listed cells of the serving eNBs, so a carrier the modem gives only by PCI gets its band. */
+    private fun listServingNodes(snap: NetworkSnapshot) {
+        val nodes = snap.sims.mapNotNull { sim ->
+            val id = sim.primary?.identity?.takeIf { it.rat == Rat.LTE } ?: return@mapNotNull null
+            val plmn = id.plmn ?: sim.registeredPlmn ?: return@mapNotNull null
+            id.nodeId?.let { plmn to it }
+        }.filter { (plmn, node) -> !dictionary.hasListed(plmn, node) }
+        if (nodes.isEmpty()) return
+        scope.launch(Dispatchers.IO) { nodes.forEach { (plmn, node) -> dictionary.setListed(plmn, node, stations.cellsOfNode(plmn, node)) } }
+    }
+
     /** Reads the database's record of each cell (TAC, PCI, channel), to show what the network changed. */
     private fun lookupCells(ids: List<CellIdentity>) {
         val keys = ids.mapNotNull(pl.btmap.core.stations.DbCellKey::of).distinct().filter { it !in _state.value.dbCells }
@@ -365,8 +377,7 @@ class BtmapCore(
     }
 
     /**
-     * Names measured neighbours (channel + PCI) from the station database. They are looked up
-     * together: cells that fit one mast support each other (see NeighbourPicker).
+     * Names measured neighbours (channel + PCI) with the likeliest eNB around (see NeighbourArea).
      */
     private fun resolveNeighbours(snap: NetworkSnapshot) {
         val state = _state.value
@@ -376,10 +387,9 @@ class BtmapCore(
             sim.cells.filter { it.role == CellRole.NEIGHBOUR }.mapNotNull { NeighbourKey.of(it, plmn, fix) }
         }.distinct()
         if (keys.all { it in state.neighbours }) return
-        val serving = snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.mapNotNull(state::stationOf) }.map { it.lat to it.lng }.distinct()
         scope.launch(Dispatchers.IO) {
             val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci) }
-            val matches = stations.findNeighbours(cells.values.toList(), fix.lat, fix.lng, serving)
+            val matches = stations.findNeighbours(cells.values.toList(), fix.lat, fix.lng)
             val found = keys.associateWith { k -> matches[cells.getValue(k)] ?: learnedMatch(k) }
             _state.update { it.copy(neighbours = (it.neighbours + found).let { m -> if (m.size > 2_000) found else m }) }
         }
@@ -388,7 +398,7 @@ class BtmapCore(
     /** A neighbour no database lists, by the cell the phone once learned with the same channel and PCI. */
     private fun learnedMatch(k: NeighbourKey): StationRepository.NeighbourMatch? {
         val id = dictionary.lookupAnywhere(k.plmn, k.rat, k.channel, k.pci) ?: return null
-        return StationRepository.NeighbourMatch(NodeKey.of(id)?.let(stations::find), id.nodeId, id.localCellId?.toLong(), id.areaCode, sure = false)
+        return StationRepository.NeighbourMatch(NodeKey.of(id)?.let(stations::find), id.nodeId, id.localCellId?.toLong(), id.areaCode, confidence = 0.0)
     }
 
     private fun lookup(candidates: List<NodeKey>) {

@@ -583,4 +583,5 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Your nick, number of coverage measurements and route kilometres in the btmap.pl statistics" to "Ваш нік, кількість вимірювань покриття й кілометри маршрутів у статистиці btmap.pl",
     "Routes and the ranking belong to a btmap.pl account." to "Маршрути й рейтинг прив’язані до облікового запису btmap.pl.",
     "uncertain" to "непевно",
+    "probably" to "імовірно",
 )

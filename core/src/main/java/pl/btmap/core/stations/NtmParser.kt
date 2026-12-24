@@ -21,6 +21,8 @@ data class DbCell(
     val stationId: String?,
     /** Description without the code and antenna details, e.g. "Cigacice - gm. Sulechów, ul. Kolejowa 4". */
     val name: String,
+    /** Frequency band in MHz, kept for cells whose channel is not known. */
+    val band: Int? = null,
 )
 
 /**

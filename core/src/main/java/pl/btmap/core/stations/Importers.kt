@@ -203,7 +203,8 @@ object BtsearchImporter {
         for (i in 0 until cells.length()) {
             val c = cells.getJSONObject(i)
             val rat = ratOf(c.optString("rat")) ?: continue
-            bandLabels[c.optInt("bandId")]?.let { (r, label) -> labels += "${r.name[0]}:$label" }
+            val bandLabel = bandLabels[c.optInt("bandId")]
+            bandLabel?.let { (r, label) -> labels += "${r.name[0]}:$label" }
             val plmns = c.optJSONArray("plmns")
             val cellMncs = buildSet {
                 if (plmns != null) for (k in 0 until plmns.length()) {
@@ -229,9 +230,10 @@ object BtsearchImporter {
                 Rat.WCDMA -> Cols(c.long("rnc"), c.long("cid"), c.long("lac"), c.long("psc"), c.long("uarfcn"))
                 Rat.GSM -> Cols(null, c.long("cid"), c.long("lac"), c.long("bsic"), null)
             }
-            if (node == null && cid == null) continue
+            // N! 5G cells have no gNB or cell number there, but their band, channel and PCI still name neighbours.
+            if (node == null && cid == null && rat != Rat.NR) continue
             for (mnc in cellMncs) {
-                rows += DbCell(rat, 260, mnc, node, cid, area?.toInt(), pci?.toInt(), ch?.toInt(), lat, lng, siteId, name)
+                rows += DbCell(rat, 260, mnc, node, cid, area?.toInt(), pci?.toInt(), ch?.toInt(), lat, lng, siteId, name, band = bandLabel?.second?.toIntOrNull())
             }
         }
         val bands = labels.toList()

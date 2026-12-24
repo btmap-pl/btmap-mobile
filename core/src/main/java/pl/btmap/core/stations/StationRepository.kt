@@ -15,11 +15,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pl.btmap.core.api.NodeKey
 import pl.btmap.core.api.Station
-import pl.btmap.core.location.Geo
+import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.Bands
-import pl.btmap.core.radio.CellRange
 import pl.btmap.core.radio.Operators
 import java.util.Locale
 import java.io.InputStream
@@ -52,6 +51,9 @@ sealed interface ImportState {
     data class Failed(val source: StationSource, val message: String, val atMillis: Long) : ImportState
 }
 
+/** How far around the phone the likeliest station of a neighbour is looked for. */
+private const val AREA_KM = 45.0
+
 /**
  * The station database the app looks cells up in. BTMap is read live from btmap.pl (nothing is
  * stored here); BTSearch is downloaded to the phone, so its lookups work offline and cost no data.
@@ -79,35 +81,47 @@ class StationRepository(context: Context) {
 
     fun info(source: StationSource): SourceInfo? = runCatching { db.info(source) }.getOrNull()
 
-    /**
-     * Identity and station of a neighbour cell found by channel + PCI. Not [sure] when it is only
-     * the likeliest of several stations or further than such a cell is usually heard.
-     */
-    data class NeighbourMatch(val station: Station?, val nodeId: Long?, val localCellId: Long?, val areaCode: Int?, val sure: Boolean = true)
+    /** Identity and station of a neighbour cell found by channel + PCI; [confidence] as in [NeighbourArea.Match]. */
+    data class NeighbourMatch(val station: Station?, val nodeId: Long?, val localCellId: Long?, val areaCode: Int?, val confidence: Double = 1.0) {
+        val sure: Boolean get() = confidence >= NeighbourArea.SURE
+        val likely: Boolean get() = confidence >= NeighbourArea.LIKELY
+    }
 
     /** A neighbour as measured: network, channel and PCI. */
     data class Measured(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int)
 
-    /**
-     * Stations of the neighbours measured together at [lat],[lng]; [serving] are the places of the
-     * stations the phone is connected to. A cell missing from the result is in no database.
-     * Off the main thread.
-     */
-    fun findNeighbours(cells: List<Measured>, lat: Double, lng: Double, serving: List<Pair<Double, Double>> = emptyList()): Map<Measured, NeighbourMatch> {
-        val candidates = cells.distinct().associateWith { c ->
-            lookupOrder().firstNotNullOfOrNull { source ->
-                runCatching { db.findByPhysical(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng) }.getOrNull()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.map { m -> NeighbourPicker.Candidate(m.site.lat, m.site.lng, Geo.distanceMeters(lat, lng, m.site.lat, m.site.lng) / 1000.0, source to m) }
-            }.orEmpty()
-        }
-        return candidates.mapNotNull { (cell, own) ->
-            val others = candidates.filter { (other, _) -> other != cell && other.plmn == cell.plmn }.values.toList()
-            val choice = NeighbourPicker.pick(own, others, serving, CellRange.maxKm(cell.rat, cell.channel)) ?: return@mapNotNull null
-            val (source, m) = choice.candidate.value
-            cell to NeighbourMatch(toStation(source, NodeKey(cell.plmn, cell.rat, m.node ?: -1), m.site), m.node, m.cid, m.area, choice.sure)
-        }.toMap()
+    private data class AreaKey(val source: StationSource, val mcc: Int, val mncs: Set<Int>, val lat: Long, val lng: Long, val version: Int)
+
+    /** Cells around the last places, so a minute of driving does not read them again. */
+    private val areas = object : LinkedHashMap<AreaKey, NeighbourArea>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<AreaKey, NeighbourArea>) = size > 4
     }
+
+    private fun areaOf(source: StationSource, plmn: Plmn, lat: Double, lng: Double): NeighbourArea {
+        val mcc = plmn.mcc.toInt()
+        val mncs = NeighbourArea.helpers(mcc, plmn.mnc.toInt())
+        val key = AreaKey(source, mcc, mncs, Math.round(lat * 10), Math.round(lng * 6), _version.value)
+        return synchronized(areas) {
+            areas.getOrPut(key) { NeighbourArea(db.cellsAround(source, mcc, mncs, key.lat / 10.0, key.lng / 6.0, AREA_KM), mcc) }
+        }
+    }
+
+    /**
+     * Stations of the neighbours measured at [lat],[lng]. A cell missing from the result is in no
+     * database. Off the main thread.
+     */
+    fun findNeighbours(cells: List<Measured>, lat: Double, lng: Double): Map<Measured, NeighbourMatch> = cells.distinct().mapNotNull { c ->
+        lookupOrder().firstNotNullOfOrNull { source ->
+            runCatching {
+                areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng)?.let { m ->
+                    NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.cell.node ?: -1), m.cell.site), m.cell.node, m.cell.cid, m.cell.area, m.confidence)
+                }
+                    // Nothing around uses the channel: a cell heard from very far, or a 3G one.
+                    ?: db.findByPhysical(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng).firstOrNull()
+                        ?.let { m -> NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.node ?: -1), m.site), m.node, m.cid, m.area, 0.0) }
+            }.getOrNull()
+        }?.let { c to it }
+    }.toMap()
 
     /** The user's own file first (it is what they trust for their area), then the downloaded database. */
     private fun lookupOrder(): List<StationSource> =
@@ -125,6 +139,16 @@ class StationRepository(context: Context) {
     fun cellRecords(key: DbCellKey): List<StationDb.CellRecord> = lookupOrder().firstNotNullOfOrNull { source ->
         runCatching { db.cellRecords(source, key.plmn.mcc.toInt(), key.plmn.mnc.toInt(), key.rat, key.node, key.cid) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }.orEmpty()
+
+    /** Cells of an LTE eNB with a known channel and PCI, to tell which one a carrier is. Off the main thread. */
+    fun cellsOfNode(plmn: Plmn, node: Long): List<CellIdentity> = lookupOrder().firstNotNullOfOrNull { source ->
+        runCatching { db.physicalCells(source, plmn.mcc.toInt(), plmn.mnc.toInt(), node) }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }.orEmpty().map { (cid, ch, pci) ->
+        CellIdentity(
+            rat = Rat.LTE, plmn = plmn, cid = node * 256 + cid, nodeId = node, localCellId = cid.toInt(), areaCode = null,
+            physicalId = pci, channel = ch, band = Bands.lte(ch),
+        )
+    }
 
     /** Station of a node in the selected database, or null. Call off the main thread. */
     fun find(key: NodeKey): Station? = lookupOrder().firstNotNullOfOrNull { find(it, key) }

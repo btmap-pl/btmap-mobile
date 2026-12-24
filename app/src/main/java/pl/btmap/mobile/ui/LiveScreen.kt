@@ -683,7 +683,7 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     // Every neighbour is named, however far; a doubtful choice between stations says so.
     val subtitle = listOfNotNull(
         station?.address, away?.let(::formatDistance),
-        if (match?.sure == false) tr("niepewne", "uncertain") else null,
+        if (match == null || match.sure) null else if (match.likely) tr("prawdopodobnie", "probably") else tr("niepewne", "uncertain"),
     ).joinToString(" · ")
     val nodeLabel = id.nodeLabel ?: match?.nodeId?.let { node -> match.localCellId?.let { "$node:$it" } ?: node.toString() }
     ListRow(
@@ -691,7 +691,7 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
         badgeStyle = PillStyle.OUTLINED,
         title = listOfNotNull(id.physicalId?.let { "${physicalLabel(id.rat)} $it" }, nodeLabel).joinToString("  "),
         subtitle = subtitle.takeIf { it.isNotEmpty() },
-        subtitleMuted = match?.sure == false,
+        subtitleMuted = match?.likely == false,
         channel = id.channel,
         dbm = dbm,
         quality = powerQuality(dbm, id.rat),

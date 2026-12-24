@@ -7,6 +7,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- **Neighbour cells matched by eNB.** The station database lacks the PCI of about half of the
+  cells, and the nearest station that happened to have the same PCI was shown instead of the real
+  one. Every eNB around that transmits on the channel is now weighed, by its distance and by its
+  other cells; for N!, T-Mobile's and Orange's cells on one mast help each other. Doubtful matches
+  say "probably" or "uncertain". 5G neighbours of N! need one database refresh.
+- **"?" instead of a band on Samsung phones.** Samsung modems give some carriers only by PCI. The
+  band now comes from a measured or known cell of the same eNB with that PCI, the 5G band from
+  the measured 5G carrier, and the PCell shows its own PCI.
 - **Shizuku shown as not installed.** On Android 11 and newer the app could not see Shizuku until
   its service was running and offered to install it again. It now says that the service is not
   running and opens Shizuku.

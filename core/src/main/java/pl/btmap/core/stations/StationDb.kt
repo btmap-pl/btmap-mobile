@@ -36,7 +36,7 @@ data class DbSite(
  * nationwide import (hundreds of thousands of cells) small. WAL mode lets lookups run while an
  * import rewrites a source inside one transaction, so a failed download never leaves a half table.
  */
-class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "stations.db", null, 4) {
+class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "stations.db", null, 5) {
 
     init {
         setWriteAheadLoggingEnabled(true)
@@ -49,7 +49,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         )
         db.execSQL(
             """CREATE TABLE cells(src INTEGER NOT NULL, mcc INTEGER NOT NULL, mnc INTEGER NOT NULL, rat INTEGER NOT NULL,
-               node INTEGER, cid INTEGER, area INTEGER, pci INTEGER, ch INTEGER, site INTEGER NOT NULL)""",
+               node INTEGER, cid INTEGER, area INTEGER, pci INTEGER, ch INTEGER, site INTEGER NOT NULL, band INTEGER)""",
         )
         db.execSQL("CREATE INDEX cells_node ON cells(src, mcc, mnc, rat, node)")
         db.execSQL("CREATE INDEX sites_src ON sites(src)")
@@ -63,6 +63,8 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         if (oldVersion < 2) db.execSQL(PHYS_INDEX)
         if (oldVersion < 3) db.execSQL(OP_META)
         if (oldVersion < 4) MAP_INDEXES.forEach(db::execSQL)
+        // Filled by the next database download.
+        if (oldVersion < 5) db.execSQL("ALTER TABLE cells ADD COLUMN band INTEGER")
     }
 
     /** A cell matched by channel + PCI, with its identity and site. */
@@ -70,7 +72,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
 
     /**
      * Cells on [channel] with [pci] around the phone, nearest first: PCIs repeat, so there may be
-     * several (see [NeighbourPicker]). The box is wide because LTE is sometimes heard from very far.
+     * several. The box is wide because LTE is sometimes heard from very far.
      */
     fun findByPhysical(
         source: StationSource, mcc: Int, mnc: Int, rat: Rat, channel: Int, pci: Int, lat: Double, lng: Double,
@@ -103,6 +105,38 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
                 )
             }
             found
+        }
+    }
+
+    /** LTE cells of one eNB as (cell id, channel, PCI), only those with both known. */
+    fun physicalCells(source: StationSource, mcc: Int, mnc: Int, node: Long): List<Triple<Long, Int, Int>> =
+        readableDatabase.rawQuery(
+            "SELECT DISTINCT cid, ch, pci FROM cells WHERE src = ? AND mcc = ? AND mnc = ? AND rat = ? AND node = ? AND cid IS NOT NULL AND ch IS NOT NULL AND pci IS NOT NULL",
+            arrayOf(source.id.toString(), mcc.toString(), mnc.toString(), Rat.LTE.ordinal.toString(), node.toString()),
+        ).use { buildList { while (it.moveToNext()) add(Triple(it.getLong(0), it.getInt(1), it.getInt(2))) } }
+
+    /** Every LTE and 5G cell of [mncs] on sites within [km] of a place, for [NeighbourArea]. */
+    fun cellsAround(source: StationSource, mcc: Int, mncs: Set<Int>, lat: Double, lng: Double, km: Double): List<AreaCell> {
+        val dLat = km / 111.0
+        val dLng = km / (111.0 * Math.cos(Math.toRadians(lat)).coerceAtLeast(0.2))
+        val sql = """SELECT s.id, s.station, s.name, s.lat, s.lng, s.ext, s.bands, c.mnc, c.rat, c.node, c.cid, c.area, c.pci, c.ch, c.band
+            FROM sites s JOIN cells c ON c.site = s.id
+            WHERE s.src = ? AND s.lat BETWEEN ? AND ? AND s.lng BETWEEN ? AND ?
+              AND c.mcc = ? AND c.mnc IN (${mncs.joinToString(",")}) AND c.rat IN (${Rat.LTE.ordinal}, ${Rat.NR.ordinal})"""
+        val args = arrayOf(source.id.toString(), (lat - dLat).toString(), (lat + dLat).toString(), (lng - dLng).toString(), (lng + dLng).toString(), mcc.toString())
+        return readableDatabase.rawQuery(sql, args).use { q ->
+            val sites = HashMap<Long, DbSite>()
+            fun long(i: Int) = if (q.isNull(i)) null else q.getLong(i)
+            fun int(i: Int) = if (q.isNull(i)) null else q.getInt(i)
+            buildList(q.count) {
+                while (q.moveToNext()) {
+                    val id = q.getLong(0)
+                    val site = sites.getOrPut(id) {
+                        DbSite(q.getString(1), q.getString(2), q.getDouble(3), q.getDouble(4), emptyList(), q.getString(5), q.getString(6)?.split(',')?.filter(String::isNotBlank).orEmpty())
+                    }
+                    add(AreaCell(q.getInt(7), Rat.entries[q.getInt(8)], long(9), long(10), int(11), int(12), int(13), int(14), site, id))
+                }
+            }
         }
     }
 
@@ -310,7 +344,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         private val siteStmt: SQLiteStatement =
             db.compileStatement("INSERT INTO sites(src, station, name, lat, lng, ext, bands) VALUES (?,?,?,?,?,?,?)")
         private val cellStmt: SQLiteStatement =
-            db.compileStatement("INSERT INTO cells(src, mcc, mnc, rat, node, cid, area, pci, ch, site) VALUES (?,?,?,?,?,?,?,?,?,?)")
+            db.compileStatement("INSERT INTO cells(src, mcc, mnc, rat, node, cid, area, pci, ch, site, band) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
         private val siteIds = HashMap<String, Long>()
         var sites = 0; private set
         var cells = 0; private set
@@ -340,6 +374,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
             bindLong(cellStmt, 8, cell.pci?.toLong())
             bindLong(cellStmt, 9, cell.channel?.toLong())
             cellStmt.bindLong(10, site)
+            bindLong(cellStmt, 11, cell.band?.toLong())
             cellStmt.executeInsert()
             cells++
         }
