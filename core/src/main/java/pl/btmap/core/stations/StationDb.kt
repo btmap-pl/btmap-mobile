@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
+import pl.btmap.core.location.Geo
 import pl.btmap.core.model.Rat
 
 /** Where a downloaded station database comes from. */
@@ -69,12 +70,13 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
     data class PhysicalMatch(val site: DbSite, val node: Long?, val cid: Long?, val area: Int?)
 
     /**
-     * Cell on [channel] with [pci] nearest to the phone (PCIs repeat across the country), within
-     * roughly [maxKm]. Used to name neighbours, which the modem reports without a cell id.
+     * Cell on [channel] with [pci] nearest to the phone, within [maxKm]: how far a cell of that
+     * band can be heard. PCIs repeat, so when two stations match at a similar distance neither is
+     * given. Used to name neighbours, which the modem reports without a cell id.
      */
     fun findByPhysical(
         source: StationSource, mcc: Int, mnc: Int, rat: Rat, channel: Int, pci: Int,
-        lat: Double, lng: Double, maxKm: Double = 30.0,
+        lat: Double, lng: Double, maxKm: Double = pl.btmap.core.radio.CellRange.maxKm(rat, channel),
     ): PhysicalMatch? {
         val dLat = maxKm / 111.0
         val dLng = maxKm / (111.0 * Math.cos(Math.toRadians(lat)).coerceAtLeast(0.2))
@@ -83,7 +85,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
             FROM cells c JOIN sites s ON s.id = c.site
             WHERE c.src = ? AND c.mcc = ? AND c.mnc = ? AND c.rat = ? AND c.ch = ? AND c.pci = ?
               AND s.lat BETWEEN ? AND ? AND s.lng BETWEEN ? AND ?
-            ORDER BY (s.lat - ?) * (s.lat - ?) + (s.lng - ?) * (s.lng - ?) * ? LIMIT 1"""
+            ORDER BY (s.lat - ?) * (s.lat - ?) + (s.lng - ?) * (s.lng - ?) * ? LIMIT 12"""
         val args = arrayOf(
             source.id.toString(), mcc.toString(), mnc.toString(), rat.ordinal.toString(), channel.toString(), pci.toString(),
             (lat - dLat).toString(), (lat + dLat).toString(), (lng - dLng).toString(), (lng + dLng).toString(),
@@ -91,6 +93,20 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         )
         return readableDatabase.rawQuery(sql, args).use {
             if (!it.moveToFirst()) return null
+            val firstLat = it.getDouble(2)
+            val firstLng = it.getDouble(3)
+            val firstKm = Geo.distanceMeters(lat, lng, firstLat, firstLng) / 1000.0
+            // The box above is square; its corners are further than the range.
+            if (firstKm > maxKm) return null
+            var secondKm: Double? = null
+            while (secondKm == null && it.moveToNext()) {
+                // Rows at the same place are the same mast, not a second candidate.
+                if (Geo.distanceMeters(firstLat, firstLng, it.getDouble(2), it.getDouble(3)) > SAME_SITE_M) {
+                    secondKm = Geo.distanceMeters(lat, lng, it.getDouble(2), it.getDouble(3)) / 1000.0
+                }
+            }
+            if (!pl.btmap.core.radio.CellRange.isClear(firstKm, secondKm)) return null
+            it.moveToFirst()
             PhysicalMatch(
                 site = DbSite(
                     stationId = it.getString(0), name = it.getString(1), lat = it.getDouble(2), lng = it.getDouble(3),
@@ -105,6 +121,7 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
     }
 
     private companion object {
+        const val SAME_SITE_M = 300
         const val PHYS_INDEX = "CREATE INDEX IF NOT EXISTS cells_phys ON cells(src, mcc, mnc, rat, ch, pci)"
         /** Map queries: sites by position, and their cells. */
         val MAP_INDEXES = listOf(

@@ -4,6 +4,19 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Routes on btmap.pl.** Settings → Measurements → "Send routes to btmap.pl" (off by default)
+  sends finished routes with the signal to your account, for the log analyser on the website. Only
+  you can see them; the start, the end and private places are cut out before sending.
+- **Ranking.** You can choose to be listed among the top contributors on btmap.pl.
+
+### Fixed
+- **Neighbours named after stations far away.** A neighbour is matched by channel and PCI only
+  within the range of its band (5 km for n78, 20 km for low bands), not at all when two stations
+  fit equally well, and learned cells are used only near the place where they were learned.
+
 ## [0.1.0-beta.21] - 2026-12-20
 
 ### Added

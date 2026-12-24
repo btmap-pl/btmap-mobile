@@ -6,7 +6,9 @@ import pl.btmap.core.model.Cell
 import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
+import pl.btmap.core.location.Geo
 import pl.btmap.core.radio.Bands
+import pl.btmap.core.radio.CellRange
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -15,12 +17,20 @@ import java.util.concurrent.ConcurrentHashMap
  * measurements carry: PLMN + RAT + channel + physical id. Neighbours and carrier-aggregation
  * secondaries are reported without CI/TAC/bandwidth; once a cell has been a primary cell, this
  * fills those in.
+ *
+ * PCIs repeat across the country, so each cell also remembers where the phone was when it was
+ * served by it, and its identity is given only near that place (see [CellRange]).
  */
 class CellDictionary(private val file: File? = null) {
 
     private data class Key(val plmn: String, val rat: Rat, val channel: Int, val physicalId: Int)
 
-    private val byPhysical = ConcurrentHashMap<Key, CellIdentity>()
+    private class Learned(val id: CellIdentity, val lat: Double?, val lng: Double?)
+
+    private val byPhysical = ConcurrentHashMap<Key, Learned>()
+
+    /** Where the phone is (latitude, longitude); null while unknown, then nothing is ruled out. */
+    @Volatile var here: Pair<Double, Double>? = null
     @Volatile private var dirty = false
 
     init {
@@ -36,28 +46,51 @@ class CellDictionary(private val file: File? = null) {
         if (id.learned || id.cid == null) return
         val p = (id.plmn ?: plmn)?.numeric ?: return
         val key = Key(p, id.rat, id.channel ?: return, id.physicalId ?: return)
-        val previous = byPhysical[key]
+        val old = byPhysical[key]
+        // The same PCI elsewhere is another cell: what was known about it does not carry over.
+        val previous = old?.id?.takeIf { it.cid == id.cid }
         // Keep a known bandwidth when a later sample (e.g. SCell, idle) lacks it.
         val bandwidth = if (trustedBandwidth) id.bandwidthKhz ?: previous?.bandwidthKhz
         else previous?.bandwidthKhz ?: id.bandwidthKhz
         val merged = id.copy(bandwidthKhz = bandwidth, operatorAlpha = null)
-        if (merged != previous) {
-            byPhysical[key] = merged
+        val at = here
+        val moved = at != null && (old?.lat == null || old.lng == null || Geo.distanceMeters(old.lat, old.lng, at.first, at.second) > MOVED_M)
+        if (merged != old?.id || moved) {
+            val keep = at ?: old?.takeIf { previous != null }?.let { o -> o.lat?.let { la -> o.lng?.let { ln -> la to ln } } }
+            byPhysical[key] = Learned(merged, keep?.first, keep?.second)
             dirty = true
         }
     }
 
     fun lookup(plmn: Plmn?, rat: Rat, channel: Int?, physicalId: Int?): CellIdentity? {
         val p = plmn?.numeric ?: return null
-        return byPhysical[Key(p, rat, channel ?: return null, physicalId ?: return null)]
+        return byPhysical[Key(p, rat, channel ?: return null, physicalId ?: return null)]?.takeIf(::isNear)?.id
+    }
+
+    /** Bandwidth learned for exactly this cell (its cell id is known), wherever that was. */
+    fun bandwidthOf(plmn: Plmn?, id: CellIdentity): Int? {
+        val p = (id.plmn ?: plmn)?.numeric ?: return null
+        return byPhysical[Key(p, id.rat, id.channel ?: return null, id.physicalId ?: return null)]?.id?.takeIf { it.cid == id.cid }?.bandwidthKhz
+    }
+
+    /**
+     * Learned within reach of where the phone is now, with some room because the place kept is the
+     * phone's, not the mast's. A cell learned before places were kept cannot be
+     * checked, so it is not used until the phone is served by it again.
+     */
+    private fun isNear(l: Learned): Boolean {
+        val at = here ?: return true
+        val lat = l.lat ?: return false
+        val lng = l.lng ?: return false
+        return Geo.distanceMeters(lat, lng, at.first, at.second) <= CellRange.maxKm(l.id.band) * 1_250
     }
 
     /** Every learned carrier of one eNB/gNB. */
     fun carriersOf(plmn: Plmn?, rat: Rat, nodeId: Long?): List<CellIdentity> {
         val p = plmn?.numeric ?: return emptyList()
         if (nodeId == null) return emptyList()
-        return byPhysical.entries.filter { it.key.plmn == p && it.key.rat == rat && it.value.nodeId == nodeId }
-            .map { it.value }
+        return byPhysical.entries.filter { it.key.plmn == p && it.key.rat == rat && it.value.id.nodeId == nodeId }
+            .map { it.value.id }
     }
 
     /** Fills a neighbour's missing identity from what was learned. */
@@ -92,12 +125,15 @@ class CellDictionary(private val file: File? = null) {
         if (!dirty) return
         dirty = false
         val array = JSONArray()
-        byPhysical.forEach { (k, v) ->
+        byPhysical.forEach { (k, learned) ->
+            val v = learned.id
             array.put(JSONObject().apply {
                 put("p", k.plmn); put("r", k.rat.name); put("ch", k.channel); put("pci", k.physicalId)
                 v.cid?.let { put("cid", it) }
                 v.areaCode?.let { put("ac", it) }
                 v.bandwidthKhz?.let { put("bw", it) }
+                learned.lat?.let { put("la", Math.round(it * 1e4) / 1e4) }
+                learned.lng?.let { put("ln", Math.round(it * 1e4) / 1e4) }
             })
         }
         val tmp = File(target.parentFile, target.name + ".tmp")
@@ -129,11 +165,17 @@ class CellDictionary(private val file: File? = null) {
                 Rat.GSM -> Bands.gsm(channel)
             }
             val key = Key(plmn.numeric, rat, channel, o.getInt("pci"))
-            byPhysical[key] = CellIdentity(
+            val identity = CellIdentity(
                 rat = rat, plmn = plmn, cid = cid, nodeId = split?.first, localCellId = split?.second,
                 areaCode = if (o.has("ac")) o.getInt("ac") else null, physicalId = key.physicalId,
                 channel = channel, band = band, bandwidthKhz = if (o.has("bw")) o.getInt("bw") else null,
             )
+            byPhysical[key] = Learned(identity, if (o.has("la")) o.getDouble("la") else null, if (o.has("ln")) o.getDouble("ln") else null)
         }
+    }
+
+    private companion object {
+        /** The remembered place follows the phone in steps, so the file is not rewritten all the time. */
+        const val MOVED_M = 1_000
     }
 }

@@ -206,7 +206,7 @@ class CellMonitor(
             val cell = withRegistrySignal(cell, inputs.signal)
             val id = cell.identity
             val bw = bandwidths.firstOrNull()
-                ?: dictionary.lookup(id.plmn ?: plmn, id.rat, id.channel, id.physicalId)?.bandwidthKhz
+                ?: dictionary.bandwidthOf(plmn, id)
                 ?: id.bandwidthKhz
             cell.copy(identity = id.copy(bandwidthKhz = bw))
         }
