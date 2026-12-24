@@ -4,7 +4,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.22] - 2026-12-24
 
 ### Added
 - **Routes on btmap.pl.** Settings → Measurements → "Send routes to btmap.pl" (off by default)
@@ -376,6 +376,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.22]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.21
 [0.1.0-beta.20]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.20
 [0.1.0-beta.19]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.19
