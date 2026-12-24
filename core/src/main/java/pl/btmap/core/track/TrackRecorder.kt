@@ -21,10 +21,16 @@ data class TrackPoint(
     val band: String?,
     /** Serving cell of the data SIM (RAT, cell ID, PCI, channel), to mark where it changed. */
     val cell: String? = null,
+    /** Quality of the serving cell in dB: RSRQ / SS-RSRQ and SNR / SS-SINR. */
+    val rsrq: Int? = null,
+    val snr: Int? = null,
+    /** Network the phone was registered on, e.g. "26006". */
+    val plmn: String? = null,
 )
 
 /**
- * The routes the phone travelled, with the signal along the way, kept on the phone only. A point
+ * The routes the phone travelled, with the signal along the way, kept on the phone (see
+ * [RouteUploader] for the user's choice to also send them to their account). A point
  * is added after moving [MIN_STEP_M] (or a minute standing), and at once whenever the data SIM's
  * serving cell changes, so every handover is on the route where it happened. A pause longer than
  * [TRIP_GAP_MS], or staying in one place that long, ends a trip (see [split]).
@@ -61,7 +67,14 @@ class TrackRecorder(private val file: File) {
             }
         }
         val key = cell?.identity?.let { id -> "${id.rat}:${id.cid ?: ""}:${id.physicalId ?: ""}:${id.channel ?: ""}" }
-        return add(TrackPoint(now, fix.lat, fix.lng, cell?.rat, dbm, cell?.identity?.band?.label, key))
+        return add(
+            TrackPoint(
+                now, fix.lat, fix.lng, cell?.rat, dbm, cell?.identity?.band?.label, key,
+                rsrq = if (cell?.rat == Rat.NR) cell.signal.ssRsrq else cell?.signal?.rsrq,
+                snr = if (cell?.rat == Rat.NR) cell.signal.ssSinr else cell?.signal?.snr,
+                plmn = sim.registeredPlmn?.numeric,
+            ),
+        )
     }
 
     /** Adds [point] if due (see the class); true when it marks a change of the serving cell. */
@@ -118,7 +131,8 @@ class TrackRecorder(private val file: File) {
         snapshot.forEach { p ->
             json.put(
                 JSONArray().put(p.timeMillis).put(p.lat).put(p.lng).put(p.rat?.name ?: "")
-                    .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: ""),
+                    .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: "")
+                    .put(p.rsrq ?: Int.MIN_VALUE).put(p.snr ?: Int.MIN_VALUE).put(p.plmn ?: ""),
             )
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -138,6 +152,10 @@ class TrackRecorder(private val file: File) {
                     dbm = a.getInt(4).takeIf { it != Int.MIN_VALUE },
                     band = a.getString(5).takeIf { it.isNotEmpty() },
                     cell = a.optString(6).takeIf { it.isNotEmpty() },
+                    // Routes saved before beta.22 have no quality or network.
+                    rsrq = a.optInt(7, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+                    snr = a.optInt(8, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+                    plmn = a.optString(9).takeIf { it.isNotEmpty() },
                 )
             }
         }

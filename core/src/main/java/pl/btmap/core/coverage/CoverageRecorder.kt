@@ -138,9 +138,10 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
 
     /**
      * Uploads queued measurements to [apiBase] in batches of 500. Returns how many were sent;
-     * on an error the rest stays queued for the next attempt.
+     * on an error the rest stays queued for the next attempt. Anonymous, unless [session] is given:
+     * then the server adds the number of measurements (nothing else) to that account's ranking.
      */
-    suspend fun upload(apiBase: String): Int = withContext(Dispatchers.IO) {
+    suspend fun upload(apiBase: String, session: String? = null): Int = withContext(Dispatchers.IO) {
         var sent = 0
         val eligible = ready()
         var offset = 0
@@ -154,6 +155,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                 readTimeout = 30_000
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", "BTMap-Mobile")
+                session?.let { setRequestProperty("Cookie", "btmap_session=$it") }
             }
             try {
                 conn.outputStream.use { it.write(JSONObject().put("samples", encode(batch)).toString().toByteArray()) }

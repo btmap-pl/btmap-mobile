@@ -1,0 +1,57 @@
+package pl.btmap.core.track
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pl.btmap.core.coverage.PrivacyZones
+import pl.btmap.core.location.Geo
+import pl.btmap.core.model.Rat
+import java.io.File
+
+class RouteUploaderTest {
+    /** A drive north: a point every ~111 m, 10 s apart. */
+    private fun drive(from: Long, n: Int, lat: Double = 52.0) = (0 until n).map { i ->
+        TrackPoint(from + i * 10_000L, lat + i * 0.001, 21.0, Rat.LTE, -90, "1800", "LTE:1:2:3", rsrq = -11, snr = 7, plmn = "26006")
+    }
+
+    private fun temp(name: String) = File.createTempFile(name, ".json").apply { delete(); deleteOnExit() }
+
+    @Test
+    fun `start, end and private places are cut out`() {
+        val trip = drive(0, 30)
+        val zones = PrivacyZones(null)
+        zones.onFix(trip[15].lat, 21.0, 0) // a place that is private
+        val sent = RouteUploader.trim(trip, zones, 300)
+        listOf(trip.first(), trip.last(), trip[15]).forEach { place ->
+            assertTrue(sent.all { Geo.distanceMeters(it.lat, it.lng, place.lat, place.lng) > 300 })
+        }
+        assertTrue(sent.size in 10..22)
+        // A stroll around the block stays on the phone.
+        assertTrue(RouteUploader.trim(drive(0, 4), zones, 300).isEmpty())
+    }
+
+    @Test
+    fun `only finished routes recorded after turning it on are due`() {
+        val track = TrackRecorder(temp("track"))
+        val hour = 3_600_000L
+        drive(hour, 20).forEach(track::add)
+        drive(5 * hour, 20, 53.0).forEach(track::add)
+        val end = 5 * hour + 19 * 10_000L
+        var now = end + 60_000
+        val uploader = RouteUploader(temp("sent"), track, PrivacyZones(null)) { now }
+        assertEquals(listOf(hour), uploader.due(0).map { it.first().timeMillis }) // the second still goes on
+        now = end + RouteUploader.FINISHED_MS
+        assertEquals(2, uploader.due(0).size)
+        assertEquals(listOf(5 * hour), uploader.due(4 * hour).map { it.first().timeMillis })
+    }
+
+    @Test
+    fun `quality and network survive a restart and reach the server format`() {
+        val file = temp("track")
+        TrackRecorder(file).apply { drive(1_000, 20).forEach(::add); flush() }
+        val point = TrackRecorder(file).trips().single().first()
+        assertEquals(Triple(-11, 7, "26006"), Triple(point.rsrq, point.snr, point.plmn))
+        val encoded = RouteUploader.encode(listOf(point)).getJSONArray("trips").getJSONObject(0).getJSONArray("points").getJSONArray(0)
+        assertEquals("""[1000,52,21,"LTE",-90,"1800","LTE:1:2:3",-11,7,"26006"]""", encoded.toString().replace(".0", ""))
+    }
+}

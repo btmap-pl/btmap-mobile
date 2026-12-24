@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -487,7 +488,9 @@ private fun TripsSheet(
             }
         }
         Text(
-            tr("Zapisywane tylko na telefonie. Kropki na trasie to miejsca zmiany komórki.", "Kept on the phone only. Dots on the route mark where the cell changed."),
+            if ((LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).settings.settings.collectAsState().value.routeUpload)
+                tr("Zapisywane na telefonie i na Twoim koncie btmap.pl. Kropki na trasie to miejsca zmiany komórki.", "Kept on the phone and on your btmap.pl account. Dots on the route mark where the cell changed.")
+            else tr("Zapisywane tylko na telefonie. Kropki na trasie to miejsca zmiany komórki.", "Kept on the phone only. Dots on the route mark where the cell changed."),
             Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = colors.muted,
         )
         Spacer(Modifier.size(8.dp))

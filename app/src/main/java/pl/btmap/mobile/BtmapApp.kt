@@ -60,9 +60,13 @@ class BtmapApp : Application() {
             while (true) {
                 val s = settings.settings.value
                 val due = System.currentTimeMillis() - lastUpload >= s.coverageUploadMinutes * 60_000L
-                if (due && s.coverageConsent == true && core.coverage.pending > 0 && canUpload(s.coverageMobileData)) {
-                    val sent = runCatching { core.coverage.upload(s.apiBaseUrl) }.getOrDefault(0)
-                    core.coverageUploaded(sent)
+                val coverageDue = s.coverageConsent == true && core.coverage.pending > 0
+                if (due && (coverageDue || s.routeUpload) && canUpload(s.coverageMobileData)) {
+                    if (coverageDue) {
+                        val sent = runCatching { core.coverage.upload(s.apiBaseUrl, account.rankingSession) }.getOrDefault(0)
+                        core.coverageUploaded(sent)
+                    }
+                    if (s.routeUpload) runCatching { core.routes.upload(account, s.routeUploadSince, s.coveragePrivacyM) }
                     lastUpload = System.currentTimeMillis()
                 }
                 delay(60_000)
@@ -73,7 +77,7 @@ class BtmapApp : Application() {
         }
         // The background job follows the interval and the mobile data choice.
         scope.launch {
-            settings.settings.map { Triple(it.coverageConsent == true, it.coverageUploadMinutes, it.coverageMobileData) }
+            settings.settings.map { Triple(it.coverageConsent == true || it.routeUpload, it.coverageUploadMinutes, it.coverageMobileData) }
                 .distinctUntilChanged()
                 .collect { (on, minutes, mobileData) -> CoverageUploadWorker.schedule(this@BtmapApp, on, minutes, mobileData) }
         }
@@ -83,6 +87,12 @@ class BtmapApp : Application() {
                 core.coverageEnabled = on
                 if (on) CoverageUploadWorker.runNow(this@BtmapApp, settings.settings.value.coverageMobileData)
                 if (!on) withContext(Dispatchers.IO) { core.coverage.clear() }
+            }
+        }
+        // Turned on (or older routes asked for too): send without waiting for the next round.
+        scope.launch {
+            settings.settings.map { it.routeUpload to it.routeUploadSince }.distinctUntilChanged().collect { (on, _) ->
+                if (on) CoverageUploadWorker.runNow(this@BtmapApp, settings.settings.value.coverageMobileData)
             }
         }
         // Start collecting the bands the modem reports.

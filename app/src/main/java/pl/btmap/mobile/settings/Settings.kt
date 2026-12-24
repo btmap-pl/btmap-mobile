@@ -53,6 +53,10 @@ data class Settings(
     val coveragePrivacyM: Int = 100,
     /** How often queued measurements are sent, in minutes (10 min – 1 h). */
     val coverageUploadMinutes: Int = 10,
+    /** Send finished routes to the user's btmap.pl account (private there); off until turned on. */
+    val routeUpload: Boolean = false,
+    /** Only routes recorded after this time are sent: when the option was turned on, or 0 for all. */
+    val routeUploadSince: Long = 0,
 ) {
     companion object {
         val REFRESH_OPTIONS = listOf(1_000L, 2_000L, 5_000L)
@@ -122,6 +126,8 @@ class SettingsStore(context: Context) {
             coverageMobileData = prefs.getBoolean("coverageMobileData", d.coverageMobileData),
             coveragePrivacyM = prefs.getInt("coveragePrivacyM", d.coveragePrivacyM).takeIf { it in Settings.PRIVACY_OPTIONS } ?: d.coveragePrivacyM,
             coverageUploadMinutes = prefs.getInt("coverageUploadMinutes", d.coverageUploadMinutes).takeIf { it in Settings.UPLOAD_OPTIONS } ?: d.coverageUploadMinutes,
+            routeUpload = prefs.getBoolean("routeUpload", d.routeUpload),
+            routeUploadSince = prefs.getLong("routeUploadSince", d.routeUploadSince),
         )
     }
 
@@ -148,6 +154,8 @@ class SettingsStore(context: Context) {
             .putBoolean("coverageMobileData", s.coverageMobileData)
             .putInt("coveragePrivacyM", s.coveragePrivacyM)
             .putInt("coverageUploadMinutes", s.coverageUploadMinutes)
+            .putBoolean("routeUpload", s.routeUpload)
+            .putLong("routeUploadSince", s.routeUploadSince)
             .apply { if (s.coverageConsent == null) remove("coverageConsent") else putBoolean("coverageConsent", s.coverageConsent) }
             .apply()
     }

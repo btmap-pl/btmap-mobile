@@ -37,6 +37,7 @@ import pl.btmap.core.model.SimState
 import pl.btmap.core.radio.Bands
 import pl.btmap.core.model.NetworkSnapshot
 import pl.btmap.core.coverage.CoverageRecorder
+import pl.btmap.core.track.RouteUploader
 import pl.btmap.core.track.TrackRecorder
 import pl.btmap.core.stations.StationRepository
 import pl.btmap.core.telephony.CellDictionary
@@ -133,8 +134,10 @@ class BtmapCore(
     /** Crowdsourced coverage measurements, queued for upload. */
     val coverage = CoverageRecorder(File(context.filesDir, "coverage-queue.json"))
 
-    /** Routes travelled with the signal along them; on the phone only. */
+    /** Routes travelled with the signal along them. */
     val track = TrackRecorder(File(context.filesDir, "track.json"))
+    /** Sends finished routes to the user's account, only when they turned it on. */
+    val routes = RouteUploader(File(context.filesDir, "routes-sent.json"), track, coverage.privacy)
 
     private val _coverageUploads = MutableStateFlow(0)
     /** Bumped after every successful coverage upload, so the map reloads its tiles. */
@@ -265,6 +268,7 @@ class BtmapCore(
                     ).catch { /* No location permission or providers off: keep cells running. */ }
                 }.collect { fix ->
                     _state.update { it.copy(fix = fix) }
+                    dictionary.here = fix.lat to fix.lng
                     // The route follows the position, not only cell reports: with the screen off
                     // the modem may stay quiet for minutes while the phone moves.
                     recordTrack()

@@ -17,10 +17,10 @@ interface SessionStore {
     var user: String?
 }
 
-data class BtmapUser(val id: String, val email: String?, val nick: String, val role: String, val points: Int, val level: Int) {
+data class BtmapUser(val id: String, val email: String?, val nick: String, val role: String, val points: Int, val level: Int, val inRanking: Boolean = false) {
     val isAdmin: Boolean get() = role == "ADMIN"
 
-    fun toJson(): String = JSONObject().put("id", id).put("email", email).put("nick", nick).put("role", role).put("points", points).put("level", level).toString()
+    fun toJson(): String = JSONObject().put("id", id).put("email", email).put("nick", nick).put("role", role).put("points", points).put("level", level).put("inRanking", inRanking).toString()
 
     companion object {
         fun parse(o: JSONObject) = BtmapUser(
@@ -30,6 +30,7 @@ data class BtmapUser(val id: String, val email: String?, val nick: String, val r
             role = o.optString("role").ifBlank { "USER" },
             points = o.optInt("points"),
             level = o.optInt("level", 1),
+            inRanking = o.optBoolean("inRanking"),
         )
     }
 }
@@ -134,6 +135,18 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
     /** Deletes a photo; returns a note when the deletion waits for an administrator instead. */
     suspend fun deletePhoto(towerId: String, photoId: String): String? =
         request("DELETE", "/api/towers/${enc(towerId)}/photos/${enc(photoId)}").takeIf { it.optBoolean("pending") }?.optString("message")
+
+    /** Session for coverage uploads: only when the user chose to be counted in the ranking. */
+    val rankingSession: String? get() = store.token?.takeIf { _user.value?.inRanking == true }
+
+    /** Shows or hides the user in the public ranking of contributors. */
+    suspend fun setRanking(on: Boolean): BtmapUser =
+        remember(BtmapUser.parse(request("POST", "/api/my/ranking", JSONObject().put("enabled", on))))
+
+    /** Stores a route on the user's account (see [pl.btmap.core.track.RouteUploader.encode]). */
+    suspend fun uploadTrip(body: JSONObject) {
+        request("POST", "/api/tracks", body, timeoutMs = 60_000)
+    }
 
     suspend fun mySubmissions(): List<MySubmission> =
         (requestAny("GET", "/api/my/submissions") as? JSONArray).objects().map {

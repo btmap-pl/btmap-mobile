@@ -82,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1749,6 +1750,7 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         tr("GPS co 5 s, gdy telefon jedzie — trasa bez dziur, trochę więcej baterii", "GPS every 5 s while the phone moves — a route without gaps, a little more battery"),
         settings.routeScreenOff,
     ) { on -> onChange { it.copy(routeScreenOff = on) } }
+    RouteSharingSettings(settings, onChange)
     Spacer(Modifier.height(14.dp))
     Label(tr("Odświeżanie na ekranie", "On-screen refresh"))
     Segmented(
@@ -1761,6 +1763,71 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
             tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
     )
+}
+
+/** Two choices that need the btmap.pl account: routes for the log analyser, and being listed in the ranking. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RouteSharingSettings(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val context = LocalContext.current
+    val app = context.applicationContext as pl.btmap.mobile.BtmapApp
+    val account = rememberAccount()
+    val user by account.user.collectAsState()
+    val scope = rememberCoroutineScope()
+    var signInFor by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val routesOn = settings.routeUpload && user != null
+    val enableRoutes = { onChange { it.copy(routeUpload = true, routeUploadSince = System.currentTimeMillis()) } }
+    fun setRanking(on: Boolean) {
+        error = null
+        scope.launch { runCatching { account.setRanking(on) }.onFailure { error = translateMessage(it.message.orEmpty()) } }
+    }
+
+    Spacer(Modifier.height(6.dp))
+    ToggleRow(
+        tr("Wysyłaj trasy na btmap.pl", "Send routes to btmap.pl"),
+        when {
+            routesOn -> tr("Trasy z sygnałem trafiają na Twoje konto · widzisz je tylko Ty", "Routes with the signal go to your account · only you can see them")
+            settings.routeUpload -> tr("Zaloguj się ponownie, aby wznowić wysyłanie", "Sign in again to resume sending")
+            else -> tr("Oglądaj swoje trasy i RSRP w analizatorze logów na stronie", "View your routes and RSRP in the log analyser on the website")
+        },
+        routesOn,
+    ) { on -> if (!on) onChange { it.copy(routeUpload = false) } else if (user == null) signInFor = { enableRoutes() } else enableRoutes() }
+    if (routesOn) {
+        Spacer(Modifier.height(4.dp))
+        Hint(
+            tr(
+                "Trasa idzie po jej zakończeniu, bez początku, końca i miejsc prywatnych (${settings.coveragePrivacyM} m wokół). Skasowanie trasy w telefonie nie usuwa jej z konta — zrobisz to w analizatorze.",
+                "A route is sent once it ends, without its start, end and private places (${settings.coveragePrivacyM} m around them). Deleting a route on the phone does not remove it from your account — do that in the analyser.",
+                "Маршрут надсилається після завершення, без початку, кінця та приватних місць (${settings.coveragePrivacyM} м навколо). Видалення маршруту на телефоні не видаляє його з облікового запису — це робиться в аналізаторі.",
+            ),
+        )
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(tr("Otwórz analizator", "Open the analyser")) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(settings.apiBaseUrl.trimEnd('/') + "/btmap/logs"))) }
+            }
+            if (settings.routeUploadSince > 0) {
+                ActionButton(tr("Wyślij też starsze trasy", "Send older routes too")) { onChange { it.copy(routeUploadSince = 0) } }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+    ToggleRow(
+        tr("Pokazuj mnie w rankingu", "Show me in the ranking"),
+        tr("Twój nick, liczba pomiarów zasięgu i kilometry tras w statystykach btmap.pl", "Your nick, number of coverage measurements and route kilometres in the btmap.pl statistics"),
+        user?.inRanking == true,
+    ) { on -> if (user == null) signInFor = { setRanking(true) } else setRanking(on) }
+    error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.bad) }
+
+    signInFor?.let { then ->
+        SignInDialog(
+            tr("Trasy i ranking są przypisane do konta btmap.pl.", "Routes and the ranking belong to a btmap.pl account."),
+            onDismiss = { signInFor = null },
+            onSignedIn = { signInFor = null; then() },
+        )
+    }
 }
 
 /** How coverage measurements leave the phone: network, privacy zone and upload interval. */

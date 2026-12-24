@@ -28,7 +28,7 @@ fun CoverageConsentDialog(onAnswer: (Boolean) -> Unit) {
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(tr("Wysyłamy: operatora, technologię, pasmo, siłę sygnału i miejsce pomiaru.", "We send: the operator, technology, band, signal strength and where it was measured."), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
-                Text(tr("Nie wysyłamy: numeru telefonu, ID urządzenia, konta ani tras — serwer zapisuje tylko liczniki w kwadratach ~100 m.", "We do not send: your phone number, device ID, account or routes — the server keeps only counters in ~100 m squares."), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
+                Text(tr("Nie wysyłamy: numeru telefonu, ID urządzenia, konta ani tras — serwer zapisuje tylko liczniki w kwadratach ~100 m. Trasy i udział w rankingu to osobne opcje, domyślnie wyłączone.", "We do not send: your phone number, device ID, account or routes — the server keeps only counters in ~100 m squares. Routes and the ranking are separate options, off by default."), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
                 Text(tr("Pomiary idą małymi paczkami (kilka kB) przez Wi-Fi lub dane komórkowe. Możesz to wyłączyć w Ustawienia → Pomiary.", "Measurements go in small batches (a few kB) over Wi-Fi or mobile data. You can turn this off in Settings → Measurements."), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
             }
         },

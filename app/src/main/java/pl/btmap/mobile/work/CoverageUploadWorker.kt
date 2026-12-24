@@ -12,19 +12,21 @@ import pl.btmap.mobile.BtmapApp
 import java.util.concurrent.TimeUnit
 
 /**
- * Sends queued coverage measurements to BTMap at the interval from the settings, over Wi-Fi only
+ * Sends queued coverage measurements and, when turned on, finished routes to BTMap at the interval from the settings, over Wi-Fi only
  * unless mobile data is allowed, never on low battery.
  */
 class CoverageUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as BtmapApp
         val settings = app.settings.settings.value
-        if (settings.coverageConsent != true) return Result.success()
+        val routesFailed = settings.routeUpload && app.account.isSignedIn &&
+            runCatching { app.core.routes.upload(app.account, settings.routeUploadSince, settings.coveragePrivacyM) }.isFailure
+        if (settings.coverageConsent != true) return if (routesFailed) Result.retry() else Result.success()
         app.core.coverage.flush()
-        val sent = app.core.coverage.upload(settings.apiBaseUrl)
+        val sent = app.core.coverage.upload(settings.apiBaseUrl, app.account.rankingSession)
         app.core.coverageUploaded(sent)
         // Something still queued means the server was unreachable: try again with backoff.
-        return if (app.core.coverage.pending > 0 && sent == 0) Result.retry() else Result.success()
+        return if (routesFailed || (app.core.coverage.pending > 0 && sent == 0)) Result.retry() else Result.success()
     }
 
     companion object {
