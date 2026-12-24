@@ -46,10 +46,22 @@ class RouteUploaderTest {
     }
 
     @Test
+    fun `the second SIM is kept and sent with the point`() {
+        val file = temp("track")
+        val second = SimReading(Rat.NR, -88, "3500", "NR:5:6:7", null, 9, "26001")
+        TrackRecorder(file).apply { drive(1_000, 20).forEach { add(it.copy(others = listOf(second))) }; flush() }
+        val point = TrackRecorder(file).trips().single().first()
+        assertEquals(listOf(second), point.others)
+        val encoded = RouteUploader.encode(listOf(point)).getJSONArray("trips").getJSONObject(0).getJSONArray("points").getJSONArray(0)
+        assertEquals("""[["NR",-88,"3500","NR:5:6:7",null,9,"26001"]]""", encoded.getJSONArray(10).toString())
+    }
+
+    @Test
     fun `quality and network survive a restart and reach the server format`() {
         val file = temp("track")
         TrackRecorder(file).apply { drive(1_000, 20).forEach(::add); flush() }
         val point = TrackRecorder(file).trips().single().first()
+        assertEquals(emptyList<SimReading>(), point.others)
         assertEquals(Triple(-11, 7, "26006"), Triple(point.rsrq, point.snr, point.plmn))
         val encoded = RouteUploader.encode(listOf(point)).getJSONArray("trips").getJSONObject(0).getJSONArray("points").getJSONArray(0)
         assertEquals("""[1000,52,21,"LTE",-90,"1800","LTE:1:2:3",-11,7,"26006"]""", encoded.toString().replace(".0", ""))

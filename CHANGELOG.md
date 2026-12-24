@@ -10,6 +10,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - **Routes on btmap.pl.** Settings → Measurements → "Send routes to btmap.pl" (off by default)
   sends finished routes with the signal to your account, for the log analyser on the website. Only
   you can see them; the start, the end and private places are cut out before sending.
+- **Both SIMs on a route.** Each point keeps the reading of the second SIM on its own network, so
+  the log analyser can switch between the two operators.
 - **Ranking.** You can choose to be listed among the top contributors on btmap.pl.
 
 ### Fixed

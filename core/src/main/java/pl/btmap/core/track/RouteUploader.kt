@@ -5,6 +5,7 @@ import org.json.JSONObject
 import pl.btmap.core.api.BtmapAccount
 import pl.btmap.core.coverage.PrivacyZones
 import pl.btmap.core.location.Geo
+import pl.btmap.core.track.TrackRecorder.Companion.toJson
 import java.io.File
 
 /**
@@ -76,7 +77,7 @@ class RouteUploader(
             return trip.filterNot { near(it, first) || near(it, last) || privacy.isPrivate(it.lat, it.lng, radiusM) }
         }
 
-        /** Points as compact arrays: time, place, RAT, dBm, band, cell, RSRQ, SNR, network. */
+        /** Points as compact arrays: time, place, RAT, dBm, band, cell, RSRQ, SNR, network, then the other SIMs. */
         fun encode(points: List<TrackPoint>): JSONObject = JSONObject().put(
             "trips",
             JSONArray().put(
@@ -88,7 +89,8 @@ class RouteUploader(
                                 JSONArray().put(p.timeMillis).put(Math.round(p.lat * 1e5) / 1e5).put(Math.round(p.lng * 1e5) / 1e5)
                                     .put(p.rat?.name ?: JSONObject.NULL).put(p.dbm ?: JSONObject.NULL).put(p.band ?: JSONObject.NULL)
                                     .put(p.cell ?: JSONObject.NULL).put(p.rsrq ?: JSONObject.NULL).put(p.snr ?: JSONObject.NULL)
-                                    .put(p.plmn ?: JSONObject.NULL),
+                                    .put(p.plmn ?: JSONObject.NULL)
+                                    .apply { if (p.others.isNotEmpty()) put(JSONArray(p.others.map { it.toJson() })) },
                             )
                         }
                     },

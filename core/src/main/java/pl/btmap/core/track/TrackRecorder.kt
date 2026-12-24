@@ -4,10 +4,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import org.json.JSONObject
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
 import pl.btmap.core.model.Rat
+import pl.btmap.core.model.SimState
 import java.io.File
+
+/** What another SIM of the phone measured at a point of the route. */
+data class SimReading(
+    val rat: Rat?, val dbm: Int?, val band: String?, val cell: String?, val rsrq: Int?, val snr: Int?, val plmn: String,
+)
 
 /** One point of a route: where the phone was and the signal of the data SIM's serving cell there. */
 data class TrackPoint(
@@ -26,6 +33,8 @@ data class TrackPoint(
     val snr: Int? = null,
     /** Network the phone was registered on, e.g. "26006". */
     val plmn: String? = null,
+    /** The other SIMs, on their own networks, so one drive compares two operators. */
+    val others: List<SimReading> = emptyList(),
 )
 
 /**
@@ -57,23 +66,35 @@ class TrackRecorder(private val file: File) {
         val now = System.currentTimeMillis()
         if (now - fix.timeMillis > MAX_FIX_AGE_MS) return false
         val sim = state.snapshot.sims.firstOrNull { it.isDataSim } ?: state.snapshot.sims.firstOrNull() ?: return false
-        val cell = sim.primary
-        val dbm = cell?.let {
-            when (it.rat) {
-                Rat.NR -> it.signal.ssRsrp
-                Rat.LTE -> it.signal.rsrp
-                Rat.WCDMA -> it.signal.rscp
-                Rat.GSM -> it.signal.rssi
-            }
-        }
-        val key = cell?.identity?.let { id -> "${id.rat}:${id.cid ?: ""}:${id.physicalId ?: ""}:${id.channel ?: ""}" }
+        val own = reading(sim)
+        val others = state.snapshot.sims.filter { it !== sim && it.registeredPlmn != null && it.registeredPlmn != sim.registeredPlmn && it.primary != null }
         return add(
             TrackPoint(
-                now, fix.lat, fix.lng, cell?.rat, dbm, cell?.identity?.band?.label, key,
-                rsrq = if (cell?.rat == Rat.NR) cell.signal.ssRsrq else cell?.signal?.rsrq,
-                snr = if (cell?.rat == Rat.NR) cell.signal.ssSinr else cell?.signal?.snr,
-                plmn = sim.registeredPlmn?.numeric,
+                now, fix.lat, fix.lng, own.rat, own.dbm, own.band, own.cell, own.rsrq, own.snr,
+                plmn = sim.registeredPlmn?.numeric, others = others.map(::reading),
             ),
+        )
+    }
+
+    /** The serving cell of a SIM. */
+    private fun reading(sim: SimState): SimReading {
+        val cell = sim.primary
+        val signal = cell?.signal
+        val nr = cell?.rat == Rat.NR
+        return SimReading(
+            rat = cell?.rat,
+            dbm = when (cell?.rat) {
+                Rat.NR -> signal?.ssRsrp
+                Rat.LTE -> signal?.rsrp
+                Rat.WCDMA -> signal?.rscp
+                Rat.GSM -> signal?.rssi
+                null -> null
+            },
+            band = cell?.identity?.band?.label,
+            cell = cell?.identity?.let { id -> "${id.rat}:${id.cid ?: ""}:${id.physicalId ?: ""}:${id.channel ?: ""}" },
+            rsrq = if (nr) signal?.ssRsrq else signal?.rsrq,
+            snr = if (nr) signal?.ssSinr else signal?.snr,
+            plmn = sim.registeredPlmn?.numeric.orEmpty(),
         )
     }
 
@@ -132,7 +153,8 @@ class TrackRecorder(private val file: File) {
             json.put(
                 JSONArray().put(p.timeMillis).put(p.lat).put(p.lng).put(p.rat?.name ?: "")
                     .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: "")
-                    .put(p.rsrq ?: Int.MIN_VALUE).put(p.snr ?: Int.MIN_VALUE).put(p.plmn ?: ""),
+                    .put(p.rsrq ?: Int.MIN_VALUE).put(p.snr ?: Int.MIN_VALUE).put(p.plmn ?: "")
+                    .apply { if (p.others.isNotEmpty()) put(JSONArray(p.others.map { it.toJson() })) },
             )
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -156,12 +178,23 @@ class TrackRecorder(private val file: File) {
                     rsrq = a.optInt(7, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
                     snr = a.optInt(8, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
                     plmn = a.optString(9).takeIf { it.isNotEmpty() },
+                    others = a.optJSONArray(10)?.let { list -> (0 until list.length()).mapNotNull { list.optJSONArray(it)?.let(::readingOf) } }.orEmpty(),
                 )
             }
         }
     }
 
     companion object {
+        /** RAT, dBm, band, cell, RSRQ, SNR, network: the order the server uses too. */
+        internal fun SimReading.toJson(): JSONArray = JSONArray().put(rat?.name ?: JSONObject.NULL).put(dbm ?: JSONObject.NULL)
+            .put(band ?: JSONObject.NULL).put(cell ?: JSONObject.NULL).put(rsrq ?: JSONObject.NULL).put(snr ?: JSONObject.NULL).put(plmn)
+
+        private fun readingOf(a: JSONArray): SimReading? {
+            fun text(i: Int) = if (a.isNull(i)) null else a.optString(i).takeIf { it.isNotEmpty() }
+            fun number(i: Int) = if (a.isNull(i)) null else a.optInt(i)
+            return SimReading(text(0)?.let { runCatching { Rat.valueOf(it) }.getOrNull() }, number(1), text(2), text(3), number(4), number(5), text(6) ?: return null)
+        }
+
         const val MIN_STEP_M = 25.0
         const val STILL_INTERVAL_MS = 60_000L
         const val TRIP_GAP_MS = 10 * 60_000L
