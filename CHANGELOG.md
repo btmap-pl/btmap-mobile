@@ -16,6 +16,11 @@ All notable changes to BTMap Mobile are documented here. The format follows
   5G) leave the band out of the carrier list, so with Shizuku the app showed "?" where it had shown
   bands without it. The band now comes from the same modem's list of measured cells, else from the
   carriers the phone has used on this eNB (marked "estimate"). The PCell shows its own PCI.
+- **Privacy zone.** It could miss places it promises to hide: a stop was not noticed when the phone
+  got no position indoors, the zone could sit up to 150 m from the house, home was forgotten after
+  200 other places, "Forget remembered places" left home unprotected until the next trip, and the
+  map square with the house could still be coloured from its edge. All of these are fixed, and
+  routes use the same places even when coverage is off.
 - **5G SA matched to another city.** A Play 5G SA cell in Warsaw could be shown on a station in
   Łódź, as PCIs repeat between cities. Play's gNB number is its eNB number with one more digit, so
   the station is now found by eNB, also where no database lists the gNB. 5G stations further than

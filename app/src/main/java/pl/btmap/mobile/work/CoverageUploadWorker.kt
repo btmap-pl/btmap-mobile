@@ -19,6 +19,8 @@ class CoverageUploadWorker(context: Context, params: WorkerParameters) : Corouti
     override suspend fun doWork(): Result {
         val app = applicationContext as BtmapApp
         val settings = app.settings.settings.value
+        // Android may start the app just for this job, before it has applied the settings.
+        app.core.coverage.privacyRadiusM = settings.coveragePrivacyM
         val routesFailed = settings.routeUpload && app.account.isSignedIn &&
             runCatching { app.core.routes.upload(app.account, settings.routeUploadSince, settings.coveragePrivacyM) }.isFailure
         if (settings.coverageConsent != true) return if (routesFailed) Result.retry() else Result.success()

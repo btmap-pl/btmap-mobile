@@ -95,4 +95,65 @@ class PrivacyZonesTest {
             server.close()
         }
     }
+
+    @Test
+    fun `a stop is recognised when the phone gets no more fixes`() {
+        val file = File.createTempFile("private", ".json").apply { delete(); deleteOnExit() }
+        val z = PrivacyZones(file)
+        for (i in 0..5) z.onFix(52.0 + i * 0.002, 21.0, i * minute)
+        z.settle(9 * minute)
+        assertFalse(z.isPrivate(52.01, 21.0, 100)) // could still be driving on
+        z.flush()
+        // Also when the app was closed on arrival and only the upload job starts it again.
+        for (zones in listOf(z, PrivacyZones(file))) {
+            zones.settle(16 * minute)
+            assertTrue(zones.isPrivate(52.01, 21.0, 100))
+        }
+    }
+
+    @Test
+    fun `the place where the phone stops is private, not only the road before it`() {
+        val z = PrivacyZones(null)
+        z.onFix(52.0, 21.0, 0)
+        z.onFix(52.01, 21.0, minute)           // the stay begins on the road,
+        for (i in 2..12) z.onFix(52.0112, 21.0, i * minute) // the house is ~130 m further
+        assertTrue(z.isPrivate(52.0112, 21.0, 100))
+        assertTrue(z.isPrivate(52.0112 + 0.0008, 21.0, 100))
+    }
+
+    @Test
+    fun `home is never dropped, however many places are visited`() {
+        val z = PrivacyZones(null)
+        var t = 0L
+        repeat(1_200) { day ->
+            t += 60 * minute; z.onFix(home.first, home.second, t)
+            t += 60 * minute; z.onFix(50.0 + day * 0.002, 20.0, t)
+        }
+        assertTrue(z.isPrivate(home.first, home.second, 100))
+    }
+
+    @Test
+    fun `forgetting places at home protects home again at once`() {
+        val z = PrivacyZones(null)
+        z.onFix(home.first, home.second, 0)
+        z.clear()
+        assertEquals(0, z.count)
+        z.onFix(home.first, home.second, minute)
+        assertTrue(z.isPrivate(home.first, home.second, 100))
+    }
+
+    @Test
+    fun `the square with the house is private as a whole`() {
+        val z = PrivacyZones(null)
+        z.onFix(52.0001, 21.0001, 0) // the south-west corner of a square; its far corner is ~145 m away
+        assertFalse(z.isPrivate(52.00095, 21.0015, 100))
+        assertTrue(z.touches(52.0, 52.001, 20.9999, 21.0015, 100))
+        assertFalse(z.touches(52.002, 52.003, 20.9999, 21.0015, 100))
+    }
+
+    @Test
+    fun `places saved by older versions are kept`() {
+        val file = File.createTempFile("private", ".json").apply { writeText("[[${home.first},${home.second}]]"); deleteOnExit() }
+        assertTrue(PrivacyZones(file).isPrivate(home.first, home.second, 100))
+    }
 }

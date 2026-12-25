@@ -38,6 +38,7 @@ class RouteUploader(
     /** Sends what is [due]; returns how many routes were sent. Throws when the server cannot be reached. */
     suspend fun upload(account: BtmapAccount, sinceMillis: Long, radiusM: Int): Int {
         if (!account.isSignedIn) return 0
+        privacy.settle(clock())
         var count = 0
         for (trip in due(sinceMillis)) {
             val points = trim(trip, privacy, radiusM)

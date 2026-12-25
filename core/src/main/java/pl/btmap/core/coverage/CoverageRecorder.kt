@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
+import pl.btmap.core.location.GeoFix
 import pl.btmap.core.model.Rat
 import java.io.File
 import java.net.HttpURLConnection
@@ -53,13 +54,30 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
 
     val pending: Int get() = synchronized(lock) { queue.size }
 
+    /**
+     * Follows the phone to know its private places. Runs even when coverage is not recorded:
+     * uploaded routes avoid the same places.
+     */
+    fun follow(fix: GeoFix) {
+        if ((fix.accuracyMeters ?: Float.MAX_VALUE) > MAX_ACCURACY_M) return
+        val now = clock()
+        if (now - fix.timeMillis <= MAX_FIX_AGE_MS) privacy.onFix(fix.lat, fix.lng, now)
+    }
+
+    /** The whole ~100 m square of a measurement counts, as that is what the map shows. */
+    private fun isPrivate(lat: Double, lng: Double): Boolean {
+        val south = floor(lat / GRID_LAT) * GRID_LAT
+        val west = floor(lng / GRID_LNG) * GRID_LNG
+        return privacy.touches(south, south + GRID_LAT, west, west + GRID_LNG, privacyRadiusM)
+    }
+
     /** Adds the bands of [state] at its position. Skips imprecise or stale fixes. */
     fun record(state: LiveState) {
         val fix = state.fix ?: return
         if ((fix.accuracyMeters ?: Float.MAX_VALUE) > MAX_ACCURACY_M) return
         val now = clock()
         if (now - fix.timeMillis > MAX_FIX_AGE_MS) return
-        if (privacy.onFix(fix.lat, fix.lng, fix.timeMillis)) runCatching { privacy.flush() }
+        follow(fix)
         val added = mutableListOf<CoverageSample>()
         for (sim in state.snapshot.sims) {
             val plmn = sim.registeredPlmn ?: continue
@@ -101,7 +119,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                     if (now - (lastRecorded[key] ?: 0) < REPEAT_MS) continue
                     lastRecorded[key] = now
                     // Near the start of this trip: never recorded at all.
-                    if (privacy.isPrivate(lat, lng, privacyRadiusM)) continue
+                    if (isPrivate(lat, lng)) continue
                     added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now)
                 }
             }
@@ -116,6 +134,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
 
     /** Saves the queue so measurements survive the app being killed. */
     fun flush() {
+        privacy.flush()
         val text = synchronized(lock) { encode(queue, forDisk = true).toString() }
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(text)
@@ -129,7 +148,8 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
      */
     private fun ready(): List<CoverageSample> = synchronized(lock) {
         val now = clock()
-        queue.removeAll { privacy.isPrivate(it.lat, it.lng, privacyRadiusM) }
+        privacy.settle(now)
+        queue.removeAll { isPrivate(it.lat, it.lng) }
         queue.filter { now - it.timeMillis >= HOLD_MS }
     }
 

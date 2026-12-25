@@ -62,6 +62,7 @@ class BtmapApp : Application() {
                 val due = System.currentTimeMillis() - lastUpload >= s.coverageUploadMinutes * 60_000L
                 val coverageDue = s.coverageConsent == true && core.coverage.pending > 0
                 if (due && (coverageDue || s.routeUpload) && canUpload(s.coverageMobileData)) {
+                    core.coverage.privacyRadiusM = s.coveragePrivacyM
                     if (coverageDue) {
                         val sent = runCatching { core.coverage.upload(s.apiBaseUrl, account.rankingSession) }.getOrDefault(0)
                         core.coverageUploaded(sent)

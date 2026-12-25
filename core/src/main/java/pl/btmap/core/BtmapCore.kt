@@ -282,6 +282,7 @@ class BtmapCore(
                     ).catch { /* No location permission or providers off: keep cells running. */ }
                 }.collect { fix ->
                     _state.update { it.copy(fix = fix) }
+                    coverage.follow(fix)
                     dictionary.here = fix.lat to fix.lng
                     // The route follows the position, not only cell reports: with the screen off
                     // the modem may stay quiet for minutes while the phone moves.
