@@ -90,7 +90,7 @@ data class LiveState(
 
     /** Station of a cell heard at [place], also when it had no cell id. */
     fun stationOf(identity: CellIdentity, simPlmn: Plmn?, place: GeoFix?): Station? =
-        stationOf(identity, place) ?: matchOf(identity, simPlmn, place)?.station
+        stationOf(identity, place) ?: matchOf(identity, simPlmn, place)?.takeIf { it.likely }?.station
 
     /** The match behind [stationOf] when the cell had no cell id; null when its number names the station. */
     fun matchOf(entry: LogEntry): StationRepository.NeighbourMatch? = matchOf(entry.identity, entry.simPlmn, entry.place)
@@ -405,10 +405,10 @@ class BtmapCore(
         val state = _state.value
         if (keys.all { it in state.neighbours }) return
         scope.launch(Dispatchers.IO) {
-            val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci, it.anchor) }
+            val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci, it.anchor, dictionary.servedBy(it.plmn, it.rat, it.channel, it.pci)) }
             val matches = stations.findNeighbours(cells.values.toList(), fix.lat, fix.lng)
             val found = keys.associateWith { k -> matches[cells.getValue(k)] ?: learnedMatch(k) }
-            _state.update { it.copy(neighbours = (it.neighbours + found).let { m -> if (m.size > 2_000) found else m }) }
+            _state.update { it.copy(neighbours = (it.neighbours + found).let { m -> if (m.size > 6_000) found else m }) }
         }
     }
 
@@ -462,7 +462,8 @@ class BtmapCore(
 
 /**
  * A neighbour as the modem reports it: network of the SIM, technology, channel and PCI, plus the
- * area (~2 km grid) it was seen in, because the same PCI on the same channel exists all over Poland.
+ * area (~500 m grid) it was seen in: the same PCI on the same channel exists all over Poland, and in
+ * a city other stations are heard a few streets away.
  */
 data class NeighbourKey(
     val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val area: Long,
@@ -473,7 +474,7 @@ data class NeighbourKey(
         fun of(id: CellIdentity, simPlmn: Plmn?, fix: GeoFix?, anchor: Cell? = null): NeighbourKey? {
             if (id.cid != null || fix == null) return null
             val plmn = id.plmn ?: simPlmn ?: return null
-            val area = Math.round(fix.lat * 50) * 100_000 + Math.round(fix.lng * 50)
+            val area = Math.round(fix.lat * 200) * 1_000_000 + Math.round(fix.lng * 130)
             return NeighbourKey(plmn, id.rat, id.channel ?: return null, id.physicalId ?: return null, area, anchor?.identity?.takeIf { it.rat == Rat.LTE && id.rat == Rat.NR }?.nodeId)
         }
     }

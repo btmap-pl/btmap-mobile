@@ -17,8 +17,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - **Neighbour cells matched by eNB.** The station database lacks the PCI of about half of the
   cells, and the nearest station that happened to have the same PCI was shown instead of the real
   one. Every eNB around that transmits on the channel is now weighed, by its distance and by its
-  other cells; for N!, T-Mobile's and Orange's cells on one mast help each other. Doubtful matches
-  say "probably" or "uncertain". 5G neighbours of N! need one database refresh.
+  other cells; for N!, T-Mobile's and Orange's cells on one mast help each other. 5G neighbours of
+  N! need one database refresh.
+- **Wrong and far neighbour stations in cities.** How far a cell is looked for now follows how
+  densely the network is built around the phone, neighbours are matched every ~500 m instead of
+  2 km, and the PCI rules follow each network's own numbering (only Play repeats a PCI on another
+  band; Plus was matched wrongly because of that). A cell the phone was once connected to is known
+  by its real eNB, also when the same PCI was seen in several places. Cells that cannot be told
+  apart stay on the list without a station name instead of an "uncertain" one, 5G included.
 - **Bands of aggregated carriers on Samsung with Shizuku.** Samsung's MediaTek modems (Galaxy A22
   5G) leave the band out of the carrier list, so with Shizuku the app showed "?" where it had shown
   bands without it. The band now comes from the same modem's list of measured cells, else from the

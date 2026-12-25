@@ -18,8 +18,9 @@ import java.util.concurrent.ConcurrentHashMap
  * secondaries are reported without CI/TAC/bandwidth; once a cell has been a primary cell, this
  * fills those in.
  *
- * PCIs repeat across the country, so each cell also remembers where the phone was when it was
- * served by it, and its identity is given only near that place (see [CellRange]).
+ * PCIs repeat across the country, and in a big city every few kilometres, so each cell also
+ * remembers where the phone was when it was served by it, and its identity is given only near that
+ * place (see [isNear]). Cells with the same channel and PCI in other places are kept side by side.
  */
 class CellDictionary(private val file: File? = null) {
 
@@ -27,7 +28,8 @@ class CellDictionary(private val file: File? = null) {
 
     private class Learned(val id: CellIdentity, val lat: Double?, val lng: Double?)
 
-    private val byPhysical = ConcurrentHashMap<Key, Learned>()
+    /** Newest first. */
+    private val byPhysical = ConcurrentHashMap<Key, List<Learned>>()
 
     /** Where the phone is (latitude, longitude); null while unknown, then nothing is ruled out. */
     @Volatile var here: Pair<Double, Double>? = null
@@ -46,9 +48,10 @@ class CellDictionary(private val file: File? = null) {
         if (id.learned || id.cid == null) return
         val p = (id.plmn ?: plmn)?.numeric ?: return
         val key = Key(p, id.rat, id.channel ?: return, id.physicalId ?: return)
-        val old = byPhysical[key]
         // The same PCI elsewhere is another cell: what was known about it does not carry over.
-        val previous = old?.id?.takeIf { it.cid == id.cid }
+        val all = byPhysical[key].orEmpty()
+        val old = all.firstOrNull { it.id.cid == id.cid }
+        val previous = old?.id
         // Keep a known bandwidth when a later sample (e.g. SCell, idle) lacks it.
         val bandwidth = if (trustedBandwidth) id.bandwidthKhz ?: previous?.bandwidthKhz
         else previous?.bandwidthKhz ?: id.bandwidthKhz
@@ -56,48 +59,59 @@ class CellDictionary(private val file: File? = null) {
         val at = here
         val moved = at != null && (old?.lat == null || old.lng == null || Geo.distanceMeters(old.lat, old.lng, at.first, at.second) > MOVED_M)
         if (merged != old?.id || moved) {
-            val keep = at ?: old?.takeIf { previous != null }?.let { o -> o.lat?.let { la -> o.lng?.let { ln -> la to ln } } }
-            byPhysical[key] = Learned(merged, keep?.first, keep?.second)
+            val keep = at ?: old?.let { o -> o.lat?.let { la -> o.lng?.let { ln -> la to ln } } }
+            byPhysical[key] = (listOf(Learned(merged, keep?.first, keep?.second)) + all.filter { it !== old }).take(MAX_SAME)
             dirty = true
         }
     }
 
     fun lookup(plmn: Plmn?, rat: Rat, channel: Int?, physicalId: Int?): CellIdentity? {
         val p = plmn?.numeric ?: return null
-        return byPhysical[Key(p, rat, channel ?: return null, physicalId ?: return null)]?.takeIf(::isNear)?.id
+        return byPhysical[Key(p, rat, channel ?: return null, physicalId ?: return null)]?.filter(::isNear)?.minByOrNull(::distance)?.id
     }
 
+    /** Every cell the phone was served by with this channel and PCI, wherever that was. */
+    fun servedBy(plmn: Plmn?, rat: Rat, channel: Int, physicalId: Int): List<CellIdentity> =
+        plmn?.numeric?.let { byPhysical[Key(it, rat, channel, physicalId)] }.orEmpty().map { it.id }
+
     /**
-     * The last cell learned with this channel and PCI, wherever that was: only a guess, for a
+     * The nearest cell learned with this channel and PCI, however far: only a guess, for a
      * neighbour that no station database knows.
      */
     fun lookupAnywhere(plmn: Plmn?, rat: Rat, channel: Int, physicalId: Int): CellIdentity? =
-        plmn?.numeric?.let { byPhysical[Key(it, rat, channel, physicalId)]?.id }
+        plmn?.numeric?.let { byPhysical[Key(it, rat, channel, physicalId)]?.minByOrNull(::distance)?.id }
 
     /** Bandwidth learned for exactly this cell (its cell id is known), wherever that was. */
     fun bandwidthOf(plmn: Plmn?, id: CellIdentity): Int? {
         val p = (id.plmn ?: plmn)?.numeric ?: return null
-        return byPhysical[Key(p, id.rat, id.channel ?: return null, id.physicalId ?: return null)]?.id?.takeIf { it.cid == id.cid }?.bandwidthKhz
+        return byPhysical[Key(p, id.rat, id.channel ?: return null, id.physicalId ?: return null)]
+            ?.firstOrNull { it.id.cid == id.cid }?.id?.bandwidthKhz
     }
 
     /**
-     * Learned within reach of where the phone is now, with some room because the place kept is the
-     * phone's, not the mast's. A cell learned before places were kept cannot be
-     * checked, so it is not used until the phone is served by it again.
+     * Learned close enough to where the phone is now to be the same cell without a doubt. In Warsaw
+     * another LTE cell with the same channel and PCI is often 5–8 km away, so LTE is trusted for a
+     * quarter of its range (3 km on 1800); further away the match by place decides (NeighbourArea).
+     * On the recorded routes this gave no wrong cell. A cell learned before places were kept cannot
+     * be checked, so it is not used until the phone is served by it again.
      */
     private fun isNear(l: Learned): Boolean {
-        val at = here ?: return true
-        val lat = l.lat ?: return false
-        val lng = l.lng ?: return false
-        return Geo.distanceMeters(lat, lng, at.first, at.second) <= CellRange.maxKm(l.id.band) * 1_250
+        if (here == null) return true
+        return distance(l) <= CellRange.maxKm(l.id.band) * (if (l.id.rat == Rat.LTE) 250 else 1_250)
+    }
+
+    /** Metres from here to where the cell was learned; infinite when either is unknown. */
+    private fun distance(l: Learned): Double {
+        val at = here ?: return Double.MAX_VALUE
+        return Geo.distanceMeters(l.lat ?: return Double.MAX_VALUE, l.lng ?: return Double.MAX_VALUE, at.first, at.second).toDouble()
     }
 
     /** Every learned carrier of one eNB/gNB. */
     fun carriersOf(plmn: Plmn?, rat: Rat, nodeId: Long?): List<CellIdentity> {
         val p = plmn?.numeric ?: return emptyList()
         if (nodeId == null) return emptyList()
-        return byPhysical.entries.filter { it.key.plmn == p && it.key.rat == rat && it.value.id.nodeId == nodeId }
-            .map { it.value.id }
+        return byPhysical.entries.filter { it.key.plmn == p && it.key.rat == rat }
+            .flatMap { e -> e.value.filter { it.id.nodeId == nodeId }.map { it.id } }
     }
 
     /** Carriers recognised on each eNB, by network and eNB: cells the modem measured while using them. */
@@ -131,7 +145,7 @@ class CellDictionary(private val file: File? = null) {
         )
     }
 
-    val size: Int get() = byPhysical.size
+    val size: Int get() = byPhysical.values.sumOf { it.size }
 
     fun clear() {
         byPhysical.clear()
@@ -145,7 +159,7 @@ class CellDictionary(private val file: File? = null) {
         if (!dirty) return
         dirty = false
         val array = JSONArray()
-        byPhysical.forEach { (k, learned) ->
+        byPhysical.forEach { (k, all) -> all.forEach { learned ->
             val v = learned.id
             array.put(JSONObject().apply {
                 put("p", k.plmn); put("r", k.rat.name); put("ch", k.channel); put("pci", k.physicalId)
@@ -155,7 +169,7 @@ class CellDictionary(private val file: File? = null) {
                 learned.lat?.let { put("la", Math.round(it * 1e4) / 1e4) }
                 learned.lng?.let { put("ln", Math.round(it * 1e4) / 1e4) }
             })
-        }
+        } }
         val tmp = File(target.parentFile, target.name + ".tmp")
         tmp.writeText(array.toString())
         tmp.renameTo(target)
@@ -190,12 +204,14 @@ class CellDictionary(private val file: File? = null) {
                 areaCode = if (o.has("ac")) o.getInt("ac") else null, physicalId = key.physicalId,
                 channel = channel, band = band, bandwidthKhz = if (o.has("bw")) o.getInt("bw") else null,
             )
-            byPhysical[key] = Learned(identity, if (o.has("la")) o.getDouble("la") else null, if (o.has("ln")) o.getDouble("ln") else null)
+            byPhysical[key] = byPhysical[key].orEmpty() + Learned(identity, if (o.has("la")) o.getDouble("la") else null, if (o.has("ln")) o.getDouble("ln") else null)
         }
     }
 
     private companion object {
         /** The remembered place follows the phone in steps, so the file is not rewritten all the time. */
         const val MOVED_M = 1_000
+        /** Cells kept for one channel and PCI. */
+        const val MAX_SAME = 8
     }
 }

@@ -482,7 +482,7 @@ private fun StationBlock(cell: Cell, state: LiveState, stationUrl: (Station) -> 
     // Every technology: LTE/NR by eNB/gNB, 3G by RNC + cell id, 2G by LAC + cell id.
     // A 5G leg without a gNB number is matched by its channel, PCI and place.
     val match = if (pl.btmap.core.api.NodeKey.of(cell) != null) null
-        else state.neighbourOf(cell, sim.registeredPlmn ?: sim.simPlmn, sim.primary.takeIf { cell.role == CellRole.SECONDARY })?.takeIf { it.station != null } ?: return
+        else state.neighbourOf(cell, sim.registeredPlmn ?: sim.simPlmn, sim.primary.takeIf { cell.role == CellRole.SECONDARY })?.takeIf { it.station != null && it.likely } ?: return
     val station = match?.station ?: state.stationOf(cell)
     val context = LocalContext.current
     Spacer(Modifier.height(16.dp))
@@ -678,24 +678,25 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
     }
 }
 
-/** How far a match without a cell number can be trusted; null when it needs no remark. */
+/** Remark on a match without a cell number; null when it needs none, also because no station is named. */
 internal fun matchNote(match: pl.btmap.core.stations.StationRepository.NeighbourMatch?): String? =
-    if (match == null || match.sure) null else if (match.likely) tr("prawdopodobnie", "probably") else tr("niepewne", "uncertain")
+    if (match == null || match.sure || !match.likely) null else tr("prawdopodobnie", "probably")
 
 @Composable
 private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     val id = cell.identity
     val dbm = cell.signal.mainDbm
-    // Neighbours come without a cell id; the station database names them by channel + PCI.
+    // Neighbours come without a cell id; the station database names them by channel + PCI. When no
+    // station is likelier than all others, none is named: a guess in a city is mostly a wrong one.
     val match = state.neighbourOf(cell, simPlmn)
-    val station = state.stationOf(cell) ?: match?.station
+    val station = state.stationOf(cell) ?: match?.takeIf { it.likely }?.station
     val away = station?.let { s -> state.fix?.let { Geo.distanceMeters(it.lat, it.lng, s.lat, s.lng) } }
-    // Every neighbour is named, however far; a doubtful choice between stations says so.
+    // Every neighbour stays on the list, however far.
     val subtitle = listOfNotNull(
         station?.address, away?.let(::formatDistance),
         matchNote(match),
     ).joinToString(" · ")
-    val nodeLabel = id.nodeLabel ?: match?.nodeId?.let { node -> match.localCellId?.let { "$node:$it" } ?: node.toString() }
+    val nodeLabel = id.nodeLabel ?: match?.takeIf { it.likely }?.nodeId?.let { node -> match.localCellId?.let { "$node:$it" } ?: node.toString() }
     ListRow(
         badge = (if (id.rat == Rat.NR) "5G " else if (id.rat != Rat.LTE) id.rat.generation + " " else "") + (id.band?.label ?: "?"),
         badgeStyle = PillStyle.OUTLINED,

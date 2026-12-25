@@ -87,7 +87,11 @@ class StationRepository(context: Context) {
     }
 
     /** A neighbour as measured: network, channel and PCI. */
-    data class Measured(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val anchor: Long? = null)
+    data class Measured(
+        val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val anchor: Long? = null,
+        /** Cells the phone was served by with this channel and PCI. */
+        val served: List<pl.btmap.core.model.CellIdentity> = emptyList(),
+    )
 
     private data class AreaKey(val source: StationSource, val mcc: Int, val mncs: Set<Int>, val lat: Long, val lng: Long, val version: Int)
 
@@ -113,7 +117,7 @@ class StationRepository(context: Context) {
         lookupOrder().firstNotNullOfOrNull { source ->
             runCatching {
                 val anchor = c.anchor?.let { db.findNode(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), Rat.LTE, it) }
-                areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng, anchor)?.let { m ->
+                areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng, anchor, c.served)?.let { m ->
                     NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.cell.node ?: -1), m.cell.site), m.cell.node, m.cell.cid, m.cell.area, m.confidence)
                 }
                     // Nothing around uses the channel: an LTE cell heard from very far, or a 3G one.

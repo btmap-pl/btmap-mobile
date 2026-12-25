@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Rat
 
 class NeighbourAreaTest {
@@ -21,13 +22,13 @@ class NeighbourAreaTest {
         val far = site("daleka", 32.0)
         val area = NeighbourArea(
             listOf(
-                // Orange: the PCI on B1 (ch 75) is missing, but the same sector on B3 has 100.
-                lte(near, 3, 280285, 71, 75, null), lte(near, 3, 280285, 21, 1375, 100),
-                lte(far, 3, 211111, 71, 75, 100),
+                // Play: the PCI on B1 (ch 75) is missing, but the same sector on B3 has 100.
+                lte(near, 6, 30285, 71, 75, null), lte(near, 6, 30285, 72, 1375, 100),
+                lte(far, 6, 31111, 71, 75, 100),
             ), 260,
         )
-        val m = area.at(3, 75, 100)!!
-        assertEquals(280285L, m.cell.node)
+        val m = area.at(6, 75, 100)!!
+        assertEquals(30285L, m.cell.node)
         assertTrue(m.confidence >= NeighbourArea.SURE)
     }
 
@@ -99,5 +100,65 @@ class NeighbourAreaTest {
         val area = NeighbourArea(listOf(nr(near), nr(anchor)), 260)
         assertEquals("bliska", area.at(3, 153150, 194, Rat.NR)!!.cell.site.name)
         assertEquals("kotwica", area.find(3, Rat.NR, 153150, 194, 52.0, 21.0, anchor.first)!!.cell.site.name)
+    }
+
+    /** Ten eNBs of Plus on one channel, 300 m apart, none with a known PCI. */
+    private fun city() = (1..10).map { lte(site("ulica $it", 0.3 * it), 1, 24000L + it, 11, 1355, null) }
+
+    @Test
+    fun `in a city a station several km away is not named because of its pci`() {
+        val far = lte(site("za miastem", 9.0), 1, 25000, 11, 1355, 77)
+        val m = NeighbourArea(city() + far, 260).at(1, 1355, 77)!!
+        assertTrue("${m.cell.site.name} ${m.confidence}", m.confidence < NeighbourArea.LIKELY)
+        // The same station in the country, where nothing is nearer, is.
+        assertTrue(NeighbourArea(listOf(far), 260).at(1, 1355, 77)!!.confidence >= NeighbourArea.SURE)
+        // And in the city the one with this PCI a few streets away.
+        val near = lte(site("obok", 1.2), 1, 25001, 11, 1355, 77)
+        val n = NeighbourArea(city() + far + near, 260).at(1, 1355, 77)!!
+        assertEquals("obok", n.cell.site.name)
+        assertTrue(n.confidence >= NeighbourArea.SURE)
+    }
+
+    @Test
+    fun `a cell the phone was served by is known by its enb`() {
+        val served = CellIdentity(
+            rat = Rat.LTE, plmn = null, cid = 24007L * 256 + 11, nodeId = 24007, localCellId = 11, areaCode = null,
+            physicalId = 77, channel = 1355, band = null,
+        )
+        val m = NeighbourArea(city(), 260).find(1, Rat.LTE, 1355, 77, 52.0, 21.0, served = listOf(served))!!
+        assertEquals(24007L, m.cell.node)
+        assertTrue(m.confidence >= NeighbourArea.SURE)
+    }
+
+    @Test
+    fun `a doubtful 5G station is not named, except on the mast of the lte anchor`() {
+        fun nr(at: Pair<DbSite, Long>, pci: Int?) = AreaCell(1, Rat.NR, null, null, null, pci, null, 2600, at.first, at.second)
+        val near = (1..8).map { site("ulica $it", 0.4 * it) }
+        val cells = near.map { nr(it, null) }
+        // The PCI is only listed on a station out of town: the near ones without a PCI are as likely.
+        val far = NeighbourArea(cells + nr(site("daleka", 6.0), 210), 260).at(1, 520110, 210, Rat.NR)!!
+        assertTrue("${far.cell.site.name} ${far.confidence}", far.confidence < NeighbourArea.LIKELY)
+        val listed = NeighbourArea(cells + nr(site("bliska", 0.9), 210), 260).at(1, 520110, 210, Rat.NR)!!
+        assertEquals("bliska", listed.cell.site.name)
+        assertTrue(listed.confidence >= NeighbourArea.SURE)
+        val leg = NeighbourArea(cells, 260).find(1, Rat.NR, 520110, 210, 52.0, 21.0, near[0].first)!!
+        assertEquals("ulica 1", leg.cell.site.name)
+        assertTrue(leg.confidence >= NeighbourArea.LIKELY)
+    }
+
+    @Test
+    fun `Plus has other PCIs on each band, and its sectors tell the missing one`() {
+        val wrong = site("inne pasmo", 0.8)
+        val right = site("sasiedni sektor", 1.2)
+        val cells = city() + listOf(
+            // The same PCI on another band says nothing about this eNB in Plus.
+            lte(wrong, 1, 25001, 1, 1355, null), lte(wrong, 1, 25001, 11, 3526, 88),
+            lte(right, 1, 25002, 1, 1355, 87), lte(right, 1, 25002, 2, 1355, null),
+        )
+        val m = NeighbourArea(cells, 260).at(1, 1355, 88)!!
+        assertEquals(25002L, m.cell.node)
+        assertTrue("${m.confidence}", m.confidence >= NeighbourArea.SURE)
+        // Sectors numbered the other way round.
+        assertEquals(25002L, NeighbourArea(cells, 260).at(1, 1355, 86)!!.cell.node)
     }
 }

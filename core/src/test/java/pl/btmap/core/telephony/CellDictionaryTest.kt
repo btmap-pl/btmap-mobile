@@ -72,6 +72,30 @@ class CellDictionaryTest {
     }
 
     @Test
+    fun `cells with one pci in two places are both remembered, each near its own`() {
+        val file = File.createTempFile("dictionary", ".json").apply { delete() }
+        val dict = CellDictionary(file)
+        val neighbour = cell(Rat.LTE, 1300, 55, null, CellRole.NEIGHBOUR)
+        dict.here = warsaw
+        dict.learn(play, cell(Rat.LTE, 1300, 55, 6_000_001, CellRole.PRIMARY))
+        // 7 km away: too far to be sure it is the same cell, although such a cell can reach there.
+        dict.here = 52.2927 to 21.0122
+        assertNull(dict.enrich(play, neighbour).identity.cid)
+        dict.learn(play, cell(Rat.LTE, 1300, 55, 6_100_001, CellRole.PRIMARY))
+        dict.flush()
+        val again = CellDictionary(file)
+        assertEquals(2, again.size)
+        for (d in listOf(dict, again)) {
+            d.here = 52.2927 to 21.0122
+            assertEquals(6_100_001L, d.enrich(play, neighbour).identity.cid)
+            d.here = warsaw
+            assertEquals(6_000_001L, d.enrich(play, neighbour).identity.cid)
+            assertEquals(setOf(6_000_001L, 6_100_001L), d.servedBy(play, Rat.LTE, 1300, 55).map { it.cid }.toSet())
+        }
+        file.delete()
+    }
+
+    @Test
     fun `the usual range follows the band`() {
         assertTrue(CellRange.maxKm(Rat.NR, 636666) < CellRange.maxKm(Rat.LTE, 1300))
         assertTrue(CellRange.maxKm(Rat.LTE, 6300) <= 20.0)
