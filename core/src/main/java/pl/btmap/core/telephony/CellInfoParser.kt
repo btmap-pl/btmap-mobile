@@ -100,14 +100,15 @@ internal object CellInfoParser {
         val s = info.cellSignalStrength as CellSignalStrengthNr
         // 2^28-1 is a further "unknown" value some modems use (shows as gNB 65535:4095).
         val nci = id.nci.orNullBelow(68_719_476_735L)?.takeIf { it > 0 && it != 268_435_455L }
-        val split = nci?.let(CellMath::splitNci)
+        val plmn = Plmn.of(id.mccString, id.mncString)
+        val split = nci?.let { CellMath.splitNci(it, plmn) }
         val arfcn = id.nrarfcn.orNull()
         val reportedBands = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) id.bands else null
         val taMicros = if (Build.VERSION.SDK_INT >= 34) s.timingAdvanceMicros.orNull() else null
         return Cell(
             identity = CellIdentity(
                 rat = Rat.NR,
-                plmn = Plmn.of(id.mccString, id.mncString),
+                plmn = plmn,
                 cid = nci,
                 nodeId = split?.first,
                 localCellId = split?.second,

@@ -15,7 +15,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import pl.btmap.core.api.NodeKey
 import pl.btmap.core.api.Station
-import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.Bands
@@ -116,8 +115,8 @@ class StationRepository(context: Context) {
                 areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng)?.let { m ->
                     NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.cell.node ?: -1), m.cell.site), m.cell.node, m.cell.cid, m.cell.area, m.confidence)
                 }
-                    // Nothing around uses the channel: a cell heard from very far, or a 3G one.
-                    ?: db.findByPhysical(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng).firstOrNull()
+                    // Nothing around uses the channel: an LTE cell heard from very far, or a 3G one.
+                    ?: if (c.rat == Rat.NR) null else db.findByPhysical(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng).firstOrNull()
                         ?.let { m -> NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.node ?: -1), m.site), m.node, m.cid, m.area, 0.0) }
             }.getOrNull()
         }?.let { c to it }
@@ -139,16 +138,6 @@ class StationRepository(context: Context) {
     fun cellRecords(key: DbCellKey): List<StationDb.CellRecord> = lookupOrder().firstNotNullOfOrNull { source ->
         runCatching { db.cellRecords(source, key.plmn.mcc.toInt(), key.plmn.mnc.toInt(), key.rat, key.node, key.cid) }.getOrNull()?.takeIf { it.isNotEmpty() }
     }.orEmpty()
-
-    /** Cells of an LTE eNB with a known channel and PCI, to tell which one a carrier is. Off the main thread. */
-    fun cellsOfNode(plmn: Plmn, node: Long): List<CellIdentity> = lookupOrder().firstNotNullOfOrNull { source ->
-        runCatching { db.physicalCells(source, plmn.mcc.toInt(), plmn.mnc.toInt(), node) }.getOrNull()?.takeIf { it.isNotEmpty() }
-    }.orEmpty().map { (cid, ch, pci) ->
-        CellIdentity(
-            rat = Rat.LTE, plmn = plmn, cid = node * 256 + cid, nodeId = node, localCellId = cid.toInt(), areaCode = null,
-            physicalId = pci, channel = ch, band = Bands.lte(ch),
-        )
-    }
 
     /** Station of a node in the selected database, or null. Call off the main thread. */
     fun find(key: NodeKey): Station? = lookupOrder().firstNotNullOfOrNull { find(it, key) }

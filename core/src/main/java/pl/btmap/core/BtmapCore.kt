@@ -90,7 +90,9 @@ data class LiveState(
 
     fun stationOf(identity: CellIdentity): Station? {
         val station = NodeKey.of(identity)?.let { stations[it] } ?: return null
-        if (station.nodeLinked || fix == null) return station
+        // gNB numbers are not a fixed part of a 5G cell id, so a number can also fit a station of
+        // another city (Warsaw's SA cell shown in Łódź): 5G is checked by distance even when listed.
+        if ((station.nodeLinked && identity.rat != Rat.NR) || fix == null) return station
         val distance = Geo.distanceMeters(fix.lat, fix.lng, station.lat, station.lng)
         return station.takeIf { distance <= MAX_UNLINKED_DISTANCE_M }
     }
@@ -251,7 +253,6 @@ class BtmapCore(
                         if (log.record(snap, _state.value.fix)) scope.launch(Dispatchers.IO) { runCatching { log.flush() } }
                         resolveStations(snap)
                         resolveNeighbours(snap)
-                        listServingNodes(snap)
                         if (coverageEnabled) coverage.record(_state.value)
                         recordTrack()
                         _samples.tryEmit(_state.value)
@@ -353,17 +354,6 @@ class BtmapCore(
         lookupCells(snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.map { it.identity } })
     }
 
-    /** Loads the listed cells of the serving eNBs, so a carrier the modem gives only by PCI gets its band. */
-    private fun listServingNodes(snap: NetworkSnapshot) {
-        val nodes = snap.sims.mapNotNull { sim ->
-            val id = sim.primary?.identity?.takeIf { it.rat == Rat.LTE } ?: return@mapNotNull null
-            val plmn = id.plmn ?: sim.registeredPlmn ?: return@mapNotNull null
-            id.nodeId?.let { plmn to it }
-        }.filter { (plmn, node) -> !dictionary.hasListed(plmn, node) }
-        if (nodes.isEmpty()) return
-        scope.launch(Dispatchers.IO) { nodes.forEach { (plmn, node) -> dictionary.setListed(plmn, node, stations.cellsOfNode(plmn, node)) } }
-    }
-
     /** Reads the database's record of each cell (TAC, PCI, channel), to show what the network changed. */
     private fun lookupCells(ids: List<CellIdentity>) {
         val keys = ids.mapNotNull(pl.btmap.core.stations.DbCellKey::of).distinct().filter { it !in _state.value.dbCells }
@@ -397,6 +387,8 @@ class BtmapCore(
 
     /** A neighbour no database lists, by the cell the phone once learned with the same channel and PCI. */
     private fun learnedMatch(k: NeighbourKey): StationRepository.NeighbourMatch? {
+        // 5G PCIs repeat from city to city on the same channel (123 is both in Warsaw and in Łódź).
+        if (k.rat == Rat.NR) return null
         val id = dictionary.lookupAnywhere(k.plmn, k.rat, k.channel, k.pci) ?: return null
         return StationRepository.NeighbourMatch(NodeKey.of(id)?.let(stations::find), id.nodeId, id.localCellId?.toLong(), id.areaCode, confidence = 0.0)
     }
@@ -412,7 +404,12 @@ class BtmapCore(
             scope.launch {
                 try {
                     // The user's own file and BTSearch (when downloaded) first, then btmap.pl online.
-                    val station = withContext(Dispatchers.IO) { stations.find(key) } ?: api.stationFor(key)
+                    val fix = _state.value.fix
+                    val near = { s: Station -> fix == null || Geo.distanceMeters(fix.lat, fix.lng, s.lat, s.lng) <= LiveState.MAX_UNLINKED_DISTANCE_M }
+                    // A Play 5G cell without a listed gNB is on the station of its eNB.
+                    val station = listOfNotNull(key, key.lteTwin).firstNotNullOfOrNull { k ->
+                        withContext(Dispatchers.IO) { stations.find(k) }?.takeIf { key.rat != Rat.NR || near(it) }
+                    } ?: listOfNotNull(key, key.lteTwin).firstNotNullOfOrNull { k -> api.stationFor(k)?.takeIf { key.rat != Rat.NR || near(it) } }
                     synchronized(inFlight) { failedAt.remove(key) }
                     _state.update { it.copy(stations = it.stations + (key to station), apiError = null, failedNodes = it.failedNodes - key) }
                 } catch (e: Exception) {

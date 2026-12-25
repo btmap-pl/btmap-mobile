@@ -1,5 +1,6 @@
 package pl.btmap.core.stations
 
+import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.CellMath
 
@@ -67,7 +68,7 @@ object NtmParser {
                 else -> null to rawCid
             }
             Rat.NR -> when {
-                rawCid != null && rawCid > 4095 -> CellMath.splitNci(rawCid).let { (rawNode ?: it.first) to it.second.toLong() }
+                rawCid != null && rawCid > 4095 -> CellMath.splitNci(rawCid, Plmn(mcc.toString(), mnc.toString())).let { (rawNode ?: it.first) to it.second.toLong() }
                 else -> rawNode to rawCid
             }
             Rat.WCDMA -> when {

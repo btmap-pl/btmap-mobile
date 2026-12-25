@@ -3,6 +3,7 @@ package pl.btmap.core.telephony
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pl.btmap.core.model.FrequencyRange
 import pl.btmap.core.model.Rat
 
 class PhysicalChannelsTest {
@@ -58,5 +59,16 @@ class PhysicalChannelsTest {
         assertEquals(10000, carriers[0].bandwidthKhz)
         assertEquals(null, carriers[1].channel)
         assertEquals(1, carriers[1].band)
+    }
+
+    @Test
+    fun `a22 gives only pci, bandwidth and frequency range`() {
+        // Galaxy A22 5G (MediaTek), Orange with aggregation, as read from the phone.
+        val a22 = """
+  Phone Id=0
+    mPhysicalChannelConfigs=[{mConnectionStatus=PrimaryServing,mCellBandwidthDownlinkKhz=10000,mCellBandwidthUplinkKhz=0,mNetworkType=LTE,mFrequencyRange=LOW,mDownlinkChannelNumber=2147483647,mUplinkChannelNumber=2147483647,mContextIds=[1, 2],mPhysicalCellId=164,mBand=0,mDownlinkFrequency=0,mUplinkFrequency=0}, {mConnectionStatus=SecondaryServing,mCellBandwidthDownlinkKhz=15000,mCellBandwidthUplinkKhz=0,mNetworkType=LTE,mFrequencyRange=MID,mDownlinkChannelNumber=2147483647,mUplinkChannelNumber=2147483647,mContextIds=[1, 2],mPhysicalCellId=353,mBand=0,mDownlinkFrequency=0,mUplinkFrequency=0}]
+"""
+        val scell = PhysicalChannelReader.parse(a22)[0]!![1]
+        assertEquals(PhysicalChannel(false, Rat.LTE, null, null, 353, 15_000, null, FrequencyRange.MID), scell)
     }
 }

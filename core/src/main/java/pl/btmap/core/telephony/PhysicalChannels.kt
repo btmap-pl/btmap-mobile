@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import pl.btmap.core.model.FrequencyRange
 import pl.btmap.core.model.Rat
 import java.util.concurrent.TimeUnit
 
@@ -19,6 +20,7 @@ data class PhysicalChannel(
     val pci: Int?,
     val bandwidthKhz: Int?,
     val downlinkKhz: Long?,
+    val range: FrequencyRange? = null,
 )
 
 /**
@@ -105,6 +107,7 @@ class PhysicalChannelReader(context: Context) {
                 pci = int("mPhysicalCellId"),
                 bandwidthKhz = int("mCellBandwidthDownlinkKhz")?.takeIf { it > 0 },
                 downlinkKhz = f["mDownlinkFrequency"]?.toLongOrNull()?.takeIf { it > 0 },
+                range = f["mFrequencyRange"]?.let { name -> FrequencyRange.entries.firstOrNull { it.name == name.uppercase() } },
             )
         }
     }

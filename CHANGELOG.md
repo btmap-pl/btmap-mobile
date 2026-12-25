@@ -12,9 +12,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
   one. Every eNB around that transmits on the channel is now weighed, by its distance and by its
   other cells; for N!, T-Mobile's and Orange's cells on one mast help each other. Doubtful matches
   say "probably" or "uncertain". 5G neighbours of N! need one database refresh.
-- **"?" instead of a band on Samsung phones.** Samsung modems give some carriers only by PCI. The
-  band now comes from a measured or known cell of the same eNB with that PCI, the 5G band from
-  the measured 5G carrier, and the PCell shows its own PCI.
+- **Bands only from the modem.** Some Samsung modems (Galaxy A22 5G) report a carrier without its
+  band. The app shows the frequency range the modem gives (such as "1–3 GHz") instead of "?", and
+  no longer estimates a band from a neighbour with the same PCI. The PCell shows its own PCI.
+- **5G SA matched to another city.** A Play 5G SA cell in Warsaw could be shown on a station in
+  Łódź, as PCIs repeat between cities. Play's gNB number is its eNB number with one more digit, so
+  the station is now found by eNB, also where no database lists the gNB. 5G stations further than
+  35 km away are never shown, and gNB numbers above 65535 (e.g. in Białystok) are read correctly.
+- **Look-alike station numbers.** The online search no longer returns a station of another network.
 - **Shizuku shown as not installed.** On Android 11 and newer the app could not see Shizuku until
   its service was running and offered to install it again. It now says that the service is not
   running and opens Shizuku.

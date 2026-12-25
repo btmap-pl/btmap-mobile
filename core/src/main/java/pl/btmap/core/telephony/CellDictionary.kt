@@ -100,27 +100,6 @@ class CellDictionary(private val file: File? = null) {
             .map { it.value.id }
     }
 
-    /** Cells the station database lists for eNBs the phone is connected to, by network and eNB. */
-    private val listed = ConcurrentHashMap<Pair<String, Long>, List<CellIdentity>>()
-
-    fun setListed(plmn: Plmn, node: Long, cells: List<CellIdentity>) {
-        if (listed.size > 200) listed.clear()
-        listed[plmn.numeric to node] = cells
-    }
-
-    fun hasListed(plmn: Plmn, node: Long) = listed.containsKey(plmn.numeric to node)
-
-    /**
-     * Cells of one eNB with this PCI: learned by the phone, else from the station database. Only for
-     * a carrier whose PCI the modem reports without its channel; never used to guess carriers.
-     */
-    fun withPci(plmn: Plmn?, rat: Rat, nodeId: Long?, pci: Int): List<CellIdentity> {
-        val p = plmn?.numeric ?: return emptyList()
-        if (nodeId == null) return emptyList()
-        return carriersOf(plmn, rat, nodeId).filter { it.physicalId == pci }
-            .ifEmpty { listed[p to nodeId].orEmpty().filter { it.rat == rat && it.physicalId == pci } }
-    }
-
     /** Fills a neighbour's missing identity from what was learned. */
     fun enrich(plmn: Plmn?, cell: Cell): Cell {
         val id = cell.identity
@@ -181,7 +160,7 @@ class CellDictionary(private val file: File? = null) {
             val split = cid?.let {
                 when (rat) {
                     Rat.LTE -> pl.btmap.core.radio.CellMath.splitEci(it)
-                    Rat.NR -> pl.btmap.core.radio.CellMath.splitNci(it)
+                    Rat.NR -> pl.btmap.core.radio.CellMath.splitNci(it, plmn)
                     Rat.WCDMA -> pl.btmap.core.radio.CellMath.splitUmtsCi(it)
                     Rat.GSM -> null
                 }

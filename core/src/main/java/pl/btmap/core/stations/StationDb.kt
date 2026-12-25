@@ -108,13 +108,6 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
         }
     }
 
-    /** LTE cells of one eNB as (cell id, channel, PCI), only those with both known. */
-    fun physicalCells(source: StationSource, mcc: Int, mnc: Int, node: Long): List<Triple<Long, Int, Int>> =
-        readableDatabase.rawQuery(
-            "SELECT DISTINCT cid, ch, pci FROM cells WHERE src = ? AND mcc = ? AND mnc = ? AND rat = ? AND node = ? AND cid IS NOT NULL AND ch IS NOT NULL AND pci IS NOT NULL",
-            arrayOf(source.id.toString(), mcc.toString(), mnc.toString(), Rat.LTE.ordinal.toString(), node.toString()),
-        ).use { buildList { while (it.moveToNext()) add(Triple(it.getLong(0), it.getInt(1), it.getInt(2))) } }
-
     /** Every LTE and 5G cell of [mncs] on sites within [km] of a place, for [NeighbourArea]. */
     fun cellsAround(source: StationSource, mcc: Int, mncs: Set<Int>, lat: Double, lng: Double, km: Double): List<AreaCell> {
         val dLat = km / 111.0

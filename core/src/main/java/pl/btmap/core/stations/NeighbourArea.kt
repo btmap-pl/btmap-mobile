@@ -48,6 +48,8 @@ class NeighbourArea(cells: List<AreaCell>, private val mcc: Int) {
         val best = HashMap<Any, Pair<AreaCell, Double>>()
         for (c in candidates) {
             val km = Geo.distanceMeters(lat, lng, c.site.lat, c.site.lng) / 1000.0
+            // LTE is sometimes heard from very far; 5G from another town is always a wrong match.
+            if (rat == Rat.NR && km > 2 * CellRange.maxKm(rat, channel)) continue
             val weight = likelihood(c, pci) / (1 + (km / reach).pow(3.5))
             val key = group(c)
             if (weight > (best[key]?.second ?: -1.0)) best[key] = c to weight

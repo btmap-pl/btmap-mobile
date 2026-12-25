@@ -9,6 +9,7 @@ import pl.btmap.core.model.Cell
 import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.CellRole
 import pl.btmap.core.model.CellSignal
+import pl.btmap.core.model.FrequencyRange
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.Bands
@@ -171,58 +172,34 @@ class CarrierResolverTest {
         assertTrue(carriers.none { it.band?.number == 8 && (it.bandwidthKhz ?: 0) > 10_000 })
     }
 
-    /** Galaxy A22 5G on Orange, as in a tester's screenshot: only PCI and bandwidth for the SCell and the 5G leg. */
-    private val a22 = listOf(
-        PhysicalChannel(true, Rat.LTE, null, null, 345, 15_000, null),
-        PhysicalChannel(false, Rat.LTE, null, null, 289, 15_000, null),
-        PhysicalChannel(false, Rat.NR, null, null, 55, 100_000, null),
-    )
-
     @Test
-    fun `carriers without band and channel are told by their pci`() {
+    fun `a band the modem does not report is never worked out from the pci`() {
+        val modem = listOf(
+            PhysicalChannel(true, Rat.LTE, null, null, 345, 15_000, null, FrequencyRange.MID),
+            PhysicalChannel(false, Rat.LTE, null, null, 289, 15_000, null, FrequencyRange.MID),
+            PhysicalChannel(false, Rat.NR, null, null, 55, 100_000, null, FrequencyRange.HIGH),
+        )
         val dict = CellDictionary()
-        // B7 of the same eNB served earlier, and a cell with that PCI on another eNB, which must not count.
+        // Both a learned cell of the same eNB and a measured neighbour have the SCell's PCI.
         dict.learn(plus, lte(3025, 289, 280285L * 256 + 151, CellRole.PRIMARY))
-        dict.learn(plus, lte(1375, 289, 280999L * 256 + 11, CellRole.PRIMARY))
         val pcell = lte(75, 100, 280285L * 256 + 211, CellRole.PRIMARY)
-        val other5g = nr(640704, 54, CellRole.NEIGHBOUR)
-        val carriers = CarrierResolver.resolve(listOf(pcell, other5g), emptyList(), plus, dict, a22)
-
-        // The PCell shows its own PCI, not the one from the modem's older list.
-        assertEquals(100, carriers[0].physicalId)
-        assertEquals(7 to 3025, carriers[1].band!!.number to carriers[1].channel)
-        assertEquals(CarrierSource.LEARNED, carriers[1].source)
-        // The 5G leg is another cell of the measured carrier: its band is known, its signal is not borrowed.
-        assertEquals("n78" to 55, carriers[2].band!!.shortName to carriers[2].physicalId)
-        assertNull(carriers[2].cell)
+        val cells = listOf(pcell, lte(1375, 289, null, CellRole.NEIGHBOUR), nr(640704, 55, CellRole.NEIGHBOUR))
+        val carriers = CarrierResolver.resolve(cells, emptyList(), plus, dict, modem)
+        assertEquals(1, carriers[0].band!!.number) // the PCell's channel comes from the phone
+        assertEquals(100, carriers[0].physicalId) // and so does its PCI
+        assertNull(carriers[1].band); assertNull(carriers[2].band)
+        assertEquals(listOf(FrequencyRange.MID, FrequencyRange.HIGH), carriers.drop(1).map { it.range })
     }
 
     @Test
-    fun `a carrier known only by pci is told by the listed cells of its own enb`() {
-        val dict = CellDictionary()
-        dict.setListed(plus, 280285, listOf(lte(3025, 289, 280285L * 256 + 151, CellRole.NEIGHBOUR).identity, lte(3725, 289, 280285L * 256 + 81, CellRole.NEIGHBOUR).identity))
-        val pcell = lte(75, 100, 280285L * 256 + 211, CellRole.PRIMARY)
-        // B8 has that PCI too, but is never 15 MHz wide, so it is B7.
-        val scell = CarrierResolver.resolve(listOf(pcell), emptyList(), plus, dict, a22)[1]
-        assertEquals(7, scell.band!!.number)
-        assertEquals("280285:151", scell.identity!!.nodeLabel)
-    }
-
-    @Test
-    fun `an scell nothing is known about stays unknown`() {
-        val pcell = lte(75, 100, 280285L * 256 + 211, CellRole.PRIMARY)
-        val carriers = CarrierResolver.resolve(listOf(pcell), emptyList(), plus, CellDictionary(), a22)
-        assertNull(carriers[1].band)
-        assertEquals(289, carriers[1].physicalId)
-        assertNull(carriers[2].band)
-    }
-
-    @Test
-    fun `a measured cell with the scell's pci gives its band and signal`() {
-        val pcell = lte(75, 100, 280285L * 256 + 211, CellRole.PRIMARY)
-        val measured = lte(1375, 289, null, CellRole.NEIGHBOUR, rsrp = -97)
-        val carriers = CarrierResolver.resolve(listOf(pcell, measured), emptyList(), plus, CellDictionary(), a22)
-        assertEquals(3, carriers[1].band!!.number)
-        assertEquals(-97, carriers[1].cell!!.signal.rsrp)
+    fun `the 5G leg is the measured cell the modem names, never one with only its pci`() {
+        val right = nr(640704, 55, CellRole.NEIGHBOUR)
+        val samePci = nr(431070, 55, CellRole.NEIGHBOUR)
+        val cells = listOf(samePci, right)
+        fun leg(channel: Int?, pci: Int?) = PhysicalChannel(false, Rat.NR, null, channel, pci, 100_000, null)
+        assertEquals(right, CarrierResolver.measuredLeg(cells, leg(640704, 55)))
+        assertNull(CarrierResolver.measuredLeg(cells, leg(640704, 56)))
+        assertNull(CarrierResolver.measuredLeg(cells, leg(null, 55)))
+        assertEquals(right, CarrierResolver.measuredLeg(listOf(right), null))
     }
 }

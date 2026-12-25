@@ -584,4 +584,7 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Routes and the ranking belong to a btmap.pl account." to "Маршрути й рейтинг прив’язані до облікового запису btmap.pl.",
     "uncertain" to "непевно",
     "probably" to "імовірно",
+    "The modem does not report the band" to "Модем не повідомляє діапазон",
+    "For this carrier the phone gives only the PCI, bandwidth and frequency range." to "Для цієї несучої телефон подає лише PCI, ширину та діапазон частот.",
+    "not reported" to "модем не подає",
 )

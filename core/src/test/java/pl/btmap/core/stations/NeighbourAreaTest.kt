@@ -61,6 +61,15 @@ class NeighbourAreaTest {
     }
 
     @Test
+    fun `5G is never matched to another town, LTE may be`() {
+        val far = site("Łódź", 40.0)
+        val nr = AreaCell(1, Rat.NR, null, null, null, 210, 640704, 3500, far.first, far.second)
+        val area = NeighbourArea(listOf(nr, lte(far, 1, 25000, 11, 6300, 210)), 260)
+        assertNull(area.at(1, 640704, 210, Rat.NR))
+        assertEquals("Łódź", area.at(1, 6300, 210)!!.cell.site.name)
+    }
+
+    @Test
     fun `a 5G cell without channel and number is told by its band and the station's lte pci`() {
         val s = site("play", 2.0)
         val t = site("blizej", 1.5)

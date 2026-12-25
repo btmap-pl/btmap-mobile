@@ -316,7 +316,7 @@ private fun CarrierPill(
     val band = carrier.band
     val label = buildString {
         append(if (carrier.rat == Rat.NR) "5G " else "")
-        append(band?.label ?: "?")
+        append(band?.label ?: carrier.range?.label ?: "?")
         carrier.bandwidthLabel?.let { append(" · $it MHz") }
     }
     val style = when {
@@ -415,9 +415,11 @@ private fun NoMeasurement(carrier: Carrier) {
         MiniBars(0f, Btmap.colors.faint)
         Spacer(Modifier.width(12.dp))
         Column {
-            Text(tr("Czekam na pomiar tego pasma", "Waiting for a measurement of this band"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            val unnamed = carrier.band == null && carrier.source == CarrierSource.REPORTED
+            Text(if (unnamed) tr("Modem nie podaje pasma", "The modem does not report the band") else tr("Czekam na pomiar tego pasma", "Waiting for a measurement of this band"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                when (carrier.source) {
+                if (unnamed) tr("Ten telefon podaje dla tej nośnej tylko PCI, szerokość i zakres częstotliwości.", "For this carrier the phone gives only the PCI, bandwidth and frequency range.")
+                else when (carrier.source) {
                     CarrierSource.LEARNED -> tr("Modem mierzy to pasmo co kilka sekund — wynik pojawi się tutaj.", "The modem measures this band every few seconds — the result will appear here.")
                     CarrierSource.STATION -> tr("Pasmo ustalone na podstawie stacji w BTMap.", "Band determined from the station in BTMap.")
                     else -> tr("Modem mierzy to pasmo co kilka sekund — wynik pojawi się tutaj.", "The modem measures this band every few seconds — the result will appear here.")
@@ -623,7 +625,7 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
         Spacer(Modifier.width(12.dp))
         Column(Modifier.width(96.dp)) {
             Text(
-                (if (rat == Rat.NR && primaryRat != Rat.NR) "5G " else "") + (carrier.band?.label ?: "?"),
+                (if (rat == Rat.NR && primaryRat != Rat.NR) "5G " else "") + (carrier.band?.label ?: carrier.range?.label ?: "?"),
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             )
             Text(
@@ -664,7 +666,7 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
                 }
             } else {
                 Text(
-                    tr("czekam na pomiar", "waiting for measurement"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint,
+                    if (carrier.band == null && carrier.source == CarrierSource.REPORTED) tr("modem nie podaje", "not reported") else tr("czekam na pomiar", "waiting for measurement"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint,
                     textAlign = androidx.compose.ui.text.style.TextAlign.End,
                 )
             }

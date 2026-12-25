@@ -1,5 +1,6 @@
 package pl.btmap.core.radio
 
+import pl.btmap.core.model.Plmn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -17,6 +18,14 @@ class RadioMathTest {
         assertEquals(56680L to 35, CellMath.splitNci(14510115))
         val full = (1234567L shl 12) + 301
         assertEquals(1234567L to 301, CellMath.splitNci(full))
+    }
+
+    @Test
+    fun `play splits every nci after 8 bits`() {
+        val play = Plmn("260", "06")
+        // Białystok, above 2^24, and Warsaw, both as listed in BTSearch.
+        assertEquals(244120L to 91, CellMath.splitNci(62494811, play))
+        assertEquals(54880L to 35, CellMath.splitNci(14049315, play))
     }
 
     @Test

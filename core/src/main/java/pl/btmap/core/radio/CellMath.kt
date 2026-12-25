@@ -1,5 +1,7 @@
 package pl.btmap.core.radio
 
+import pl.btmap.core.model.Plmn
+
 /**
  * Identity arithmetic shared with btmap.pl (`shared/cellSearch.ts`), so a cell shown in the app
  * and a cell typed into the website search resolve to the same eNB/gNB.
@@ -15,10 +17,11 @@ object CellMath {
     /**
      * NR NCI → gNB + cell. The gNB id length is operator-configured (22..32 bits). Polish networks
      * report 8-bit cell parts for identities below 2^24 (Play: 14510115 = 56680:35) and 12-bit ones
-     * for full 36-bit identities — the same rule btmap.pl uses for search.
+     * for full 36-bit identities — the same rule btmap.pl uses for search. Play always has 8-bit
+     * cell parts, also above 2^24 (62494811 = 244120:91): so do all its 598 cells in BTSearch.
      */
-    fun splitNci(nci: Long): Pair<Long, Int> =
-        if (nci >= 16_777_216L) (nci shr 12) to (nci and 0xFFF).toInt()
+    fun splitNci(nci: Long, plmn: Plmn? = null): Pair<Long, Int> =
+        if (nci >= 16_777_216L && plmn?.isPlay != true) (nci shr 12) to (nci and 0xFFF).toInt()
         else (nci shr 8) to (nci and 0xFF).toInt()
 
     /** UMTS CI (28 bit) = RNC (12 bit) * 65536 + cell (16 bit). */

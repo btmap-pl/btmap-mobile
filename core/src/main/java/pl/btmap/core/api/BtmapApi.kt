@@ -39,6 +39,15 @@ data class Station(
 data class NodeKey(val plmn: Plmn, val rat: Rat, val nodeId: Long) {
     val operatorName: String? get() = Operators.byPlmn(plmn)?.btmapName
 
+    /**
+     * The LTE side of a Play 5G station: its gNB number is the eNB number with one more digit
+     * (gNB 54880 = eNB 5488), true for 180 of the 187 gNBs in BTSearch. Few gNBs are listed
+     * anywhere while nearly all eNBs are. The numbers of the other 7 lead 16 km or further away,
+     * so the station found this way must be near the phone.
+     */
+    val lteTwin: NodeKey?
+        get() = if (rat == Rat.NR && plmn.isPlay && nodeId >= 10_000) NodeKey(plmn, Rat.LTE, nodeId / 10) else null
+
     /** Search text understood by btmap.pl (`shared/cellSearch.ts`), e.g. "260 06 eNB 24102". */
     val query: String
         get() = "${plmn.mcc} ${plmn.mnc} ${if (rat == Rat.NR) "gNB" else "eNB"} $nodeId"
@@ -113,8 +122,22 @@ class BtmapApi(
         val items = json.optJSONArray("items") ?: return null
         if (items.length() == 0) return null
         val all = (0 until items.length()).map { parseStation(items.getJSONObject(it), key) }
-        // A community link beats a fuzzy stationId match.
-        return all.firstOrNull { it.nodeLinked } ?: all.first()
+        return pick(all, key)
+    }
+
+    companion object {
+        /** Network name of community stations abroad whose operator is not known. */
+        private const val OTHER = "Inne"
+        private val NR_NAMES = setOf("5G", "NR")
+
+        /**
+         * The best search hit for a node: one linked to it, else a stationId match. The search also
+         * finds stations whose number merely looks alike, of any network (Play's gNB 55580 gave
+         * T-Mobile's station 55580), so the hit must at least be of the cell's own network. Play's
+         * station ids (WAR2304) never contain the eNB, so there only a link counts.
+         */
+        internal fun pick(found: List<Station>, key: NodeKey): Station? = found.firstOrNull { it.nodeLinked }
+            ?: found.firstOrNull { !key.plmn.isPlay && (key.operatorName == null || key.operatorName in it.operators || (key.plmn.mcc != "260" && OTHER in it.operators)) }
     }
 
     /** `GET /api/towers/nearest` — candidate sites around a position, for node linking. */
@@ -182,7 +205,16 @@ class BtmapApi(
             }
         }
         val links = o.optJSONArray("nodeLinks")
-        val linked = key != null && links != null && (0 until links.length()).any { i ->
+        // A station added on btmap.pl carries the node numbers in its cells.
+        val listed = key != null && (0 until operators.length()).any { i ->
+            val op = operators.optJSONObject(i) ?: return@any false
+            val cells = op.optJSONArray("bands") ?: return@any false
+            (wanted == null || op.optString("name") == wanted) && (0 until cells.length()).any { b ->
+                val c = cells.optJSONObject(b)
+                c != null && c.optLong("nodeId", -1) == key.nodeId && (c.optString("tech") in NR_NAMES) == wantNr
+            }
+        }
+        val linked = listed || key != null && links != null && (0 until links.length()).any { i ->
             val l = links.optJSONObject(i) ?: return@any false
             l.optLong("nodeId") == key.nodeId &&
                 (l.optString("tech") == "5G") == (key.rat == Rat.NR) &&

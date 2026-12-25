@@ -11,6 +11,8 @@ enum class Rat(val label: String, val generation: String) {
 /** Mobile network (MCC + MNC), e.g. 260 06. */
 data class Plmn(val mcc: String, val mnc: String) {
     val numeric: String get() = mcc + mnc
+    /** Play in Poland, which numbers its 5G cells after its eNBs. */
+    val isPlay: Boolean get() = mcc == "260" && mnc.toIntOrNull() == 6
     override fun toString(): String = "$mcc $mnc"
 
     companion object {
