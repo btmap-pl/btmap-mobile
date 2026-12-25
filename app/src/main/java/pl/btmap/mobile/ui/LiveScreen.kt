@@ -654,6 +654,8 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
                 listOfNotNull(
                     carrier.physicalId?.let { "${physicalLabel(rat)} $it" },
                     carrier.channel?.let { "${channelLabel(rat)} $it" },
+                    // The rest of the modem's list is exact; this band is what the phone used here before.
+                    if (carrier.source == CarrierSource.LEARNED && carrier.range != null) tr("szacunek", "estimate") else null,
                 ).joinToString("  ·  ").ifEmpty { " " },
                 style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
             )

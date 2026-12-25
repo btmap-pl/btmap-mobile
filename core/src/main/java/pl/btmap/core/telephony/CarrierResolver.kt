@@ -4,6 +4,7 @@ import pl.btmap.core.model.Band
 import pl.btmap.core.model.Carrier
 import pl.btmap.core.model.CarrierSource
 import pl.btmap.core.model.Cell
+import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.CellRole
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
@@ -14,12 +15,13 @@ import pl.btmap.core.radio.Bands
  *
  * With the modem's carrier configuration ([PhysicalChannel], see [PhysicalChannelReader]) every
  * carrier — band, channel, PCI, bandwidth, the NR leg of EN-DC — comes straight from the modem.
- * A band it does not report stays unknown (only [Carrier.range] is shown): PCIs repeat between
- * bands and stations, so a band is never worked out from a PCI or a station database.
+ * Samsung phones with MediaTek modems leave the band and channel out of that list. The modem still
+ * gives them in its list of measured cells, where the carrier is the cell with the same PCI, so the
+ * two lists are joined ([nameless]); a station database is never asked for a band.
  *
  * Without it, Android only gives the list of bandwidths. Each extra bandwidth is then matched to a
- * cell the phone has served on before on the same eNB; a bandwidth above 20 MHz can only be NR and
- * goes to the NR leg; anything that cannot be matched stays "unknown" rather than guessed.
+ * cell the phone has served on before on the same eNB (or a measured one with the PCell's PCI); a
+ * bandwidth above 20 MHz can only be NR and goes to the NR leg; anything that cannot be matched stays "unknown" rather than guessed.
  */
 object CarrierResolver {
 
@@ -32,23 +34,26 @@ object CarrierResolver {
         plmn: Plmn?,
         dictionary: CellDictionary,
         modem: List<PhysicalChannel>? = null,
+        /** Cells measured in the last minute: the modem lists a carrier only every few seconds. */
+        recent: List<CellIdentity> = emptyList(),
     ): List<Carrier> {
         val pcell = cells.firstOrNull { it.role == CellRole.PRIMARY } ?: return emptyList()
-        if (!modem.isNullOrEmpty()) return fromModem(cells, pcell, modem, plmn, dictionary)
+        if (!modem.isNullOrEmpty()) return fromModem(cells, pcell, modem, plmn, dictionary, recent)
         return inferred(cells, pcell, bandwidthsKhz, plmn, dictionary)
     }
 
     /**
-     * The measured cell that is the 5G leg of EN-DC. When the modem describes the leg, only the cell
-     * on that channel with that PCI; a PCI alone is not enough, so without a channel there is none.
-     * When it does not, the strongest 5G cell, which is usually the leg.
+     * The measured cell that is the 5G leg of EN-DC: the one the modem describes, by channel and
+     * PCI, or by PCI alone when it leaves the channel out and only one channel has that PCI. When
+     * the modem does not describe the leg, the strongest 5G cell, which is usually it.
      */
     fun measuredLeg(cells: List<Cell>, reported: PhysicalChannel?): Cell? {
         val measured = cells.filter { it.rat == Rat.NR }
         return when {
             reported == null -> measured
-            reported.channel == null -> emptyList()
-            else -> measured.filter { it.identity.channel == reported.channel && (reported.pci == null || it.identity.physicalId == reported.pci) }
+            reported.channel != null -> measured.filter { it.identity.channel == reported.channel && (reported.pci == null || it.identity.physicalId == reported.pci) }
+            else -> measured.filter { it.identity.physicalId == reported.pci && plausible(it.identity, reported) }
+                .takeIf { same -> same.distinctBy { it.identity.channel }.size == 1 }.orEmpty()
         }.maxByOrNull { it.signal.ssRsrp ?: -200 }
     }
 
@@ -60,30 +65,75 @@ object CarrierResolver {
         modem: List<PhysicalChannel>,
         plmn: Plmn?,
         dictionary: CellDictionary,
-    ): List<Carrier> = modem.map { pc ->
-        val cell = when {
-            pc.primary -> pcell
-            else -> cells.firstOrNull { it !== pcell && it.rat == pc.rat && it.identity.channel == pc.channel && it.identity.physicalId == pc.pci }
-                ?: cells.firstOrNull { it.role == CellRole.SECONDARY && it.rat == pc.rat && it.identity.channel == null }
+        recent: List<CellIdentity>,
+    ): List<Carrier> {
+        // Two carriers never share a channel.
+        val used = (modem.map { it.rat to it.channel } + (pcell.rat to pcell.identity.channel)).filter { it.second != null }.toMutableSet()
+        return modem.map { pc ->
+            val named = if (pc.primary || pc.channel != null || pc.band != null) null
+            else nameless(pc, cells, pcell, plmn, dictionary, recent, used)?.also { used += pc.rat to it.first.channel }
+            val channel = pc.channel ?: named?.first?.channel
+            val cell = when {
+                pc.primary -> pcell
+                else -> cells.firstOrNull { it !== pcell && it.rat == pc.rat && it.identity.channel == channel && it.identity.physicalId == pc.pci }
+                    ?: cells.firstOrNull { it.role == CellRole.SECONDARY && it.rat == pc.rat && it.identity.channel == null }
+            }
+            val identity = cell?.identity?.takeIf { it.cid != null }
+                ?: dictionary.lookup(plmn, pc.rat, channel, pc.pci)
+                ?: cell?.identity
+            Carrier(
+                rat = pc.rat,
+                isPrimary = pc.primary,
+                // Without a channel from the modem, the cell the phone measures knows its band better.
+                band = named?.first?.band ?: (if (pc.channel == null) cell?.identity?.band else null) ?: bandOf(pc) ?: cell?.identity?.band,
+                channel = channel ?: cell?.identity?.channel,
+                // The PCell is the registered cell itself; the modem's list may still be of the previous one.
+                physicalId = if (pc.primary) pcell.identity.physicalId ?: pc.pci else pc.pci ?: cell?.identity?.physicalId,
+                bandwidthKhz = pc.bandwidthKhz,
+                source = named?.second ?: CarrierSource.REPORTED,
+                range = pc.range,
+                cell = cell,
+                identity = identity,
+            )
         }
-        val identity = cell?.identity?.takeIf { it.cid != null }
-            ?: dictionary.lookup(plmn, pc.rat, pc.channel, pc.pci)
-            ?: cell?.identity
-        Carrier(
-            rat = pc.rat,
-            isPrimary = pc.primary,
-            // Without a channel from the modem, the cell the phone measures knows its band better.
-            band = (if (pc.channel == null) cell?.identity?.band else null) ?: bandOf(pc) ?: cell?.identity?.band,
-            channel = pc.channel ?: cell?.identity?.channel,
-            // The PCell is the registered cell itself; the modem's list may still be of the previous one.
-            physicalId = if (pc.primary) pcell.identity.physicalId ?: pc.pci else pc.pci ?: cell?.identity?.physicalId,
-            bandwidthKhz = pc.bandwidthKhz,
-            source = CarrierSource.REPORTED,
-            range = pc.range,
-            cell = cell,
-            identity = identity,
-        )
     }
+
+    /**
+     * Which cell a carrier listed without band and channel is, and how sure that is:
+     *  1. the cell with its PCI that the modem measures now, or measured in the last minute, or
+     *     measured before as a carrier of this eNB: the same cell, seen in the modem's other list;
+     *  2. a cell the phone has served on before on the same eNB, as without the modem's list;
+     *  3. for 5G, the only 5G channel measured.
+     * Always one that fits the bandwidth and frequency range the modem gives for the carrier.
+     */
+    private fun nameless(
+        pc: PhysicalChannel, cells: List<Cell>, pcell: Cell, plmn: Plmn?, dictionary: CellDictionary,
+        recent: List<CellIdentity>, used: Set<Pair<Rat, Int?>>,
+    ): Pair<CellIdentity, CarrierSource>? {
+        val node = pcell.identity.nodeId
+        fun fitting(ids: List<CellIdentity>) = ids.filter { plausible(it, pc) && (it.rat to it.channel) !in used }.distinctBy { it.channel }
+        val learned = fitting(dictionary.carriersOf(plmn, pc.rat, node)).sortedByDescending {
+            (if (it.physicalId == pc.pci) 2 else 0) + (if (it.bandwidthKhz == pc.bandwidthKhz) 1 else 0)
+        }
+        if (pc.pci != null) {
+            val secondary = cells.filter { it.role == CellRole.SECONDARY }.map { it.identity }
+            for (list in listOf(secondary, cells.map { it.identity }, recent, dictionary.carriersSeen(plmn, node))) {
+                val same = fitting(list.filter { it.physicalId == pc.pci })
+                // Networks that repeat a PCI on several bands (Play): the band known on this eNB with this bandwidth.
+                val pick = same.singleOrNull() ?: learned.firstOrNull { l -> l.bandwidthKhz == pc.bandwidthKhz && same.any { it.channel == l.channel } } ?: continue
+                dictionary.sawCarrier(plmn, node, pick)
+                return pick to CarrierSource.REPORTED
+            }
+        }
+        learned.firstOrNull()?.let { return it to CarrierSource.LEARNED }
+        if (pc.rat != Rat.NR) return null
+        return fitting(cells.map { it.identity } + recent).singleOrNull()?.let { it to CarrierSource.LEARNED }
+    }
+
+    /** Whether a cell can be the carrier, by technology, frequency range and bandwidth. */
+    private fun plausible(id: CellIdentity, pc: PhysicalChannel): Boolean =
+        id.rat == pc.rat && id.channel != null && id.band != null &&
+            (pc.range == null || id.band in pc.range) && (pc.bandwidthKhz == null || fits(id.band, pc.bandwidthKhz))
 
     private fun bandOf(pc: PhysicalChannel): Band? {
         val reported = pc.band?.let { intArrayOf(it) }
@@ -193,7 +243,9 @@ object CarrierResolver {
             it.role == CellRole.NEIGHBOUR && it.rat == rat && it.identity.channel != null && it.identity.channel !in used
         }
         val sameNode = neighbours.filter { node != null && it.identity.nodeId == node }
-        val measuredChannels = sameNode.mapNotNull { it.identity.channel }.toSet()
+        // A measured cell with the PCell's PCI on another channel is on the same mast (Play repeats PCIs there).
+        val samePci = neighbours.filter { it !in sameNode && it.identity.physicalId == pcell.identity.physicalId }
+        val measuredChannels = (sameNode + samePci).mapNotNull { it.identity.channel }.toSet()
         val learnedOnly = dictionary.carriersOf(plmn, rat, node)
             .filter { it.channel != null && it.channel !in used && it.channel !in measuredChannels }
             .distinctBy { it.channel }
@@ -202,7 +254,8 @@ object CarrierResolver {
             sameNode.map { it.toCarrier(false, it.identity.bandwidthKhz, CarrierSource.LEARNED) } +
                 learnedOnly.map {
                     Carrier(rat, false, it.band, it.channel, it.physicalId, it.bandwidthKhz, CarrierSource.LEARNED, null, it)
-                }
+                } +
+                samePci.map { it.toCarrier(false, it.identity.bandwidthKhz, CarrierSource.LEARNED) }
             ).distinctBy { it.channel }.toMutableList()
     }
 

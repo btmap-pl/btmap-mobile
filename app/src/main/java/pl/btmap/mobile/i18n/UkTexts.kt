@@ -588,4 +588,5 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "For this carrier the phone gives only the PCI, bandwidth and frequency range." to "Для цієї несучої телефон подає лише PCI, ширину та діапазон частот.",
     "not reported" to "модем не подає",
     "Matched by channel, PCI and place, as the phone gave no cell number" to "Підібрано за каналом, PCI і місцем, бо телефон не подав номера комірки",
+    "estimate" to "оцінка",
 )

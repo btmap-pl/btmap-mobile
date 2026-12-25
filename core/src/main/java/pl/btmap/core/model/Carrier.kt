@@ -16,7 +16,11 @@ enum class CarrierSource {
  * How the modem names a carrier's frequency when it gives no band (Android's FrequencyRange), as
  * Samsung phones with MediaTek modems do for every carrier but the one the phone camps on.
  */
-enum class FrequencyRange(val label: String) { LOW("<1 GHz"), MID("1–3 GHz"), HIGH("3–6 GHz"), MMWAVE("mmWave") }
+enum class FrequencyRange(val label: String, private val mhz: ClosedRange<Double>) {
+    LOW("<1 GHz", 0.0..1_000.0), MID("1–3 GHz", 1_000.0..3_000.0), HIGH("3–6 GHz", 3_000.0..6_000.0), MMWAVE("mmWave", 6_000.0..100_000.0);
+
+    operator fun contains(band: Band?): Boolean = band?.downlinkMhz?.let { it in mhz } ?: true
+}
 
 /** One component carrier of the current connection (LTE CA, or the NR leg of EN-DC). */
 data class Carrier(

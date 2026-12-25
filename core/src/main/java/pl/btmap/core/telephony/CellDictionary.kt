@@ -100,6 +100,19 @@ class CellDictionary(private val file: File? = null) {
             .map { it.value.id }
     }
 
+    /** Carriers recognised on each eNB, by network and eNB: cells the modem measured while using them. */
+    private val seen = ConcurrentHashMap<Pair<String, Long>, List<CellIdentity>>()
+
+    fun sawCarrier(plmn: Plmn?, nodeId: Long?, cell: CellIdentity) {
+        val key = (plmn?.numeric ?: return) to (nodeId ?: return)
+        if (seen.size > 300) seen.clear()
+        val known = seen[key].orEmpty()
+        if (known.none { it.channel == cell.channel && it.physicalId == cell.physicalId }) seen[key] = known + cell
+    }
+
+    fun carriersSeen(plmn: Plmn?, nodeId: Long?): List<CellIdentity> =
+        if (plmn == null || nodeId == null) emptyList() else seen[plmn.numeric to nodeId].orEmpty()
+
     /** Fills a neighbour's missing identity from what was learned. */
     fun enrich(plmn: Plmn?, cell: Cell): Cell {
         val id = cell.identity

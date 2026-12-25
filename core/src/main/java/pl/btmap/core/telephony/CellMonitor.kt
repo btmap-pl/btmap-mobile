@@ -222,7 +222,7 @@ class CellMonitor(
 
         val modem = physicalChannels()?.get(sub.simSlotIndex)
         remember(sub.simSlotIndex, cells)
-        val carriers = CarrierResolver.resolve(cells, bandwidths, plmn, dictionary, modem)
+        val carriers = CarrierResolver.resolve(cells, bandwidths, plmn, dictionary, modem, recentCells(sub.simSlotIndex))
             .map { withRecentSignal(sub.simSlotIndex, it) }
         val hasNrLeg = cells.any { it.rat == Rat.NR && it.role != CellRole.NEIGHBOUR }
         val announced = networkMode(cells, inputs.display, bandwidths, dataRat)
@@ -342,6 +342,8 @@ class CellMonitor(
     /** Last measurement per SIM and physical cell (RAT, channel, PCI), with its time. */
     private val recent = java.util.concurrent.ConcurrentHashMap<String, Pair<CellSignal, Long>>()
 
+    private val recentIds = java.util.concurrent.ConcurrentHashMap<String, CellIdentity>()
+
     private fun physKey(slot: Int, rat: Rat, channel: Int?, pci: Int?) =
         if (channel == null || pci == null) null else "$slot:$rat:$channel:$pci"
 
@@ -349,8 +351,16 @@ class CellMonitor(
         val now = System.currentTimeMillis()
         cells.forEach { c ->
             if (c.signal.mainDbm == null) return@forEach
-            physKey(slot, c.rat, c.identity.channel, c.identity.physicalId)?.let { recent[it] = c.signal to now }
+            physKey(slot, c.rat, c.identity.channel, c.identity.physicalId)?.let {
+                recent[it] = c.signal to now
+                recentIds[it] = c.identity
+            }
         }
+    }
+
+    private fun recentCells(slot: Int): List<CellIdentity> {
+        val since = System.currentTimeMillis() - RECENT_MS
+        return recent.entries.filter { it.key.startsWith("$slot:") && it.value.second >= since }.sortedByDescending { it.value.second }.mapNotNull { recentIds[it.key] }
     }
 
     /**
