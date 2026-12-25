@@ -763,13 +763,13 @@ private fun carrierCell(c: Carrier, primary: Cell): Cell {
 
 fun formatDistance(m: Int): String = if (m >= 1000) "%.1f km".format(m / 1000.0) else "$m m"
 
-private fun physicalLabel(rat: Rat) = when (rat) {
+internal fun physicalLabel(rat: Rat) = when (rat) {
     Rat.LTE, Rat.NR -> "PCI"
     Rat.WCDMA -> "PSC"
     Rat.GSM -> "BSIC"
 }
 
-private fun channelLabel(rat: Rat) = when (rat) {
+internal fun channelLabel(rat: Rat) = when (rat) {
     Rat.LTE -> "EARFCN"
     Rat.NR -> "ARFCN"
     Rat.WCDMA -> "UARFCN"

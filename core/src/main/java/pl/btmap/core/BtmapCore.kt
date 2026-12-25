@@ -86,11 +86,17 @@ data class LiveState(
         NeighbourKey.of(cell.identity, plmn, fix, anchor)?.let { neighbours[it] }
 
     /** Station of a logged cell, judged from where it was caught and not from where the phone is now. */
-    fun stationOf(entry: LogEntry): Station? = stationOf(entry.identity, entry.place) ?: matchOf(entry)?.station
+    fun stationOf(entry: LogEntry): Station? = stationOf(entry.identity, entry.simPlmn, entry.place)
+
+    /** Station of a cell heard at [place], also when it had no cell id. */
+    fun stationOf(identity: CellIdentity, simPlmn: Plmn?, place: GeoFix?): Station? =
+        stationOf(identity, place) ?: matchOf(identity, simPlmn, place)?.station
 
     /** The match behind [stationOf] when the cell had no cell id; null when its number names the station. */
-    fun matchOf(entry: LogEntry): StationRepository.NeighbourMatch? =
-        NeighbourKey.of(entry.identity, entry.simPlmn, entry.place)?.let { neighbours[it] }
+    fun matchOf(entry: LogEntry): StationRepository.NeighbourMatch? = matchOf(entry.identity, entry.simPlmn, entry.place)
+
+    fun matchOf(identity: CellIdentity, simPlmn: Plmn?, place: GeoFix?): StationRepository.NeighbourMatch? =
+        NeighbourKey.of(identity, simPlmn, place)?.let { neighbours[it] }
 
     /**
      * BTMap station of a cell. A search hit that is not a community node link and lies further than
@@ -199,11 +205,13 @@ class BtmapCore(
     }
 
     /** Looks up the BTMap station of a cell that is not being served right now (e.g. from the log). */
-    fun ensureStation(entry: LogEntry) {
-        NodeKey.of(entry.identity)?.let { lookup(listOf(it), entry.place) }
-        lookupCells(listOf(entry.identity))
-        val at = entry.place ?: return
-        NeighbourKey.of(entry.identity, entry.simPlmn, at)?.let { nameByPlace(listOf(it), at) }
+    fun ensureStation(entry: LogEntry) = ensureStation(entry.identity, entry.simPlmn, entry.place)
+
+    fun ensureStation(identity: CellIdentity, simPlmn: Plmn?, place: GeoFix?) {
+        NodeKey.of(identity)?.let { lookup(listOf(it), place) }
+        lookupCells(listOf(identity))
+        val at = place ?: return
+        NeighbourKey.of(identity, simPlmn, at)?.let { nameByPlace(listOf(it), at) }
     }
 
     private val _mode = MutableStateFlow(PowerMode.LIVE)

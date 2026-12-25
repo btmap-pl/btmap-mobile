@@ -7,14 +7,41 @@ import org.json.JSONArray
 import org.json.JSONObject
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
+import pl.btmap.core.model.CellIdentity
+import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.model.SimState
+import pl.btmap.core.radio.Bands
+import pl.btmap.core.radio.CellMath
 import java.io.File
 
 /** What another SIM of the phone measured at a point of the route. */
 data class SimReading(
     val rat: Rat?, val dbm: Int?, val band: String?, val cell: String?, val rsrq: Int?, val snr: Int?, val plmn: String,
-)
+) {
+    /** The serving cell, read back from [cell] ("RAT:cell id:PCI:channel"); null without service. */
+    val identity: CellIdentity?
+        get() {
+            val rat = rat ?: return null
+            val parts = cell?.split(':') ?: return null
+            val network = Plmn.parse(plmn)
+            val cid = parts.getOrNull(1)?.toLongOrNull()
+            val channel = parts.getOrNull(3)?.toIntOrNull()
+            val split = cid?.let {
+                when (rat) {
+                    Rat.LTE -> CellMath.splitEci(it)
+                    Rat.NR -> CellMath.splitNci(it, network)
+                    Rat.WCDMA -> CellMath.splitUmtsCi(it)
+                    Rat.GSM -> null
+                }
+            }
+            return CellIdentity(
+                rat = rat, plmn = network, cid = cid, nodeId = split?.first, localCellId = split?.second, areaCode = null,
+                physicalId = parts.getOrNull(2)?.toIntOrNull(), channel = channel,
+                band = when (rat) { Rat.LTE -> Bands.lte(channel); Rat.NR -> Bands.nr(channel); Rat.WCDMA -> Bands.umts(channel); Rat.GSM -> Bands.gsm(channel) },
+            )
+        }
+}
 
 /** One point of a route: where the phone was and the signal of the data SIM's serving cell there. */
 data class TrackPoint(
@@ -35,7 +62,10 @@ data class TrackPoint(
     val plmn: String? = null,
     /** The other SIMs, on their own networks, so one drive compares two operators. */
     val others: List<SimReading> = emptyList(),
-)
+) {
+    /** What every SIM measured here, the data SIM first. */
+    val readings: List<SimReading> get() = listOf(SimReading(rat, dbm, band, cell, rsrq, snr, plmn.orEmpty())) + others
+}
 
 /**
  * The routes the phone travelled, with the signal along the way, kept on the phone (see
@@ -245,6 +275,29 @@ class TrackRecorder(private val file: File) {
                 }
             }
             return trips.filter { it.size >= 2 }
+        }
+
+        /**
+         * The point of [trip] nearest to a place touched on the map, and how far the route is from
+         * there in metres. Measured to the line between points, which on a fast road are far apart.
+         */
+        fun nearest(trip: List<TrackPoint>, lat: Double, lng: Double): Pair<Int, Double>? {
+            if (trip.isEmpty()) return null
+            val perLat = 111_320.0
+            val perLng = perLat * Math.cos(Math.toRadians(lat))
+            fun x(i: Int) = (trip[i].lng - lng) * perLng
+            fun y(i: Int) = (trip[i].lat - lat) * perLat
+            var best = 0
+            var bestD = Math.hypot(x(0), y(0))
+            for (i in 1 until trip.size) {
+                val dx = x(i) - x(i - 1)
+                val dy = y(i) - y(i - 1)
+                val length = dx * dx + dy * dy
+                val t = if (length == 0.0) 0.0 else (-(x(i - 1) * dx + y(i - 1) * dy) / length).coerceIn(0.0, 1.0)
+                val d = Math.hypot(x(i - 1) + t * dx, y(i - 1) + t * dy)
+                if (d < bestD) { bestD = d; best = if (t < 0.5) i - 1 else i }
+            }
+            return best to bestD
         }
 
         /** Number of serving-cell changes along a trip. */

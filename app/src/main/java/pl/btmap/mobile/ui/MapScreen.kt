@@ -53,9 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +85,7 @@ import org.osmdroid.views.overlay.Overlay
 import org.osmdroid.views.overlay.TilesOverlay
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
+import pl.btmap.core.location.GeoFix
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.radio.Operators
 import pl.btmap.core.stations.StationDb
@@ -152,6 +155,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val mapView = remember { createMap(context, colors.isDark) }
     val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
     val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density) }
+    stationsOverlay.routeDistance = trackOverlay::distancePx
 
     // Routes travelled, coloured by the data SIM's signal. A trip is picked by its start time;
     // null follows the latest one. Reloaded as soon as a point is added (e.g. on a new cell).
@@ -178,7 +182,39 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
     }
     trackOverlay.trip = trip.orEmpty()
-    LaunchedEffect(trip) { mapView.invalidate() }
+    // The point of the route touched on the map, by its time; it stays when a new point is added.
+    var pointAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    var routeTouched by rememberSaveable { mutableStateOf(false) }
+    trackOverlay.onTap = { p -> pointAt = p.timeMillis; routeTouched = true }
+    val pointIndex = remember(trip, pointAt) { pointAt?.let { t -> trip?.indexOfFirst { it.timeMillis == t } }?.takeIf { it >= 0 } }
+    val point = pointIndex?.let { trip?.get(it) }
+    var pointSim by remember { mutableStateOf(0) }
+    val reading = point?.readings?.let { it.getOrNull(pointSim) ?: it.first() }
+    val pointIdentity = remember(reading) { reading?.identity }
+    val pointFix = point?.let { GeoFix(it.lat, it.lng, null, null, null, null, it.timeMillis, "track") }
+    LaunchedEffect(pointIdentity) {
+        val id = pointIdentity ?: return@LaunchedEffect
+        delay(250) // while the slider moves, only the cell it stops on is looked up
+        app.core.ensureStation(id, id.plmn, pointFix)
+    }
+    val pointStation = pointIdentity?.let { state.stationOf(it, it.plmn, pointFix) }
+    trackOverlay.selected = point
+    trackOverlay.station = pointStation?.let { GeoPoint(it.lat, it.lng) }
+    var cardHeight by remember { mutableStateOf(0) }
+    var topHeight by remember { mutableStateOf(0) }
+    LaunchedEffect(point, cardHeight) {
+        val p = point ?: return@LaunchedEffect
+        if (cardHeight == 0) return@LaunchedEffect
+        val at = mapView.projection.toPixels(GeoPoint(p.lat, p.lng), null)
+        val margin = (24 * context.resources.displayMetrics.density).toInt()
+        val bottom = mapView.height - cardHeight
+        // Under the card, the buttons at the top or off the screen: into the middle of what is free.
+        if (at.x !in margin..mapView.width - margin || at.y !in topHeight + margin..bottom - margin) {
+            mapView.controller.animateTo(mapView.projection.fromPixels(at.x, at.y + mapView.height / 2 - (topHeight + bottom) / 2))
+        }
+    }
+    LaunchedEffect(trip, point, pointStation) { mapView.invalidate() }
+    androidx.activity.compose.BackHandler(point != null) { pointAt = null }
     var coverageOverlay by remember { mutableStateOf<TilesOverlay?>(null) }
 
     // Coverage filter list: on opening the coverage map, send this phone's queued measurements
@@ -297,11 +333,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     LaunchedEffect(showLocal, dbVersion, apiBase) { reloadStations() }
 
     Box(Modifier.fillMaxSize()) {
-        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        // Clipped: osmdroid otherwise draws over the screen's title.
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().clipToBounds())
 
         Column(
             Modifier
                 .fillMaxWidth()
+                .onSizeChanged { topHeight = it.height }
                 .padding(top = contentPadding.calculateTopPadding() + 4.dp, start = 12.dp, end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -386,9 +424,11 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     onNewer = { pickTrip((tripIndex - 1).coerceAtLeast(0)) },
                     onMenu = { showTrack = true; showTrips = true },
                 )
+                if (trip != null && !routeTouched) Hint(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
             }
 
-            if (mode == MapMode.STATIONS && localLabel != null) {
+            // Out of the way while a point's card is open: small screens have little map left.
+            if (mode == MapMode.STATIONS && localLabel != null && point == null) {
                 SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
             }
             if (mode == MapMode.STATIONS && zoom < minStationZoom(showLocal)) {
@@ -399,7 +439,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
 
         // Add a station here: at the phone's position, or the map centre without a fix.
-        if (mode == MapMode.STATIONS) {
+        if (mode == MapMode.STATIONS && point == null) {
             androidx.compose.material3.ExtendedFloatingActionButton(
                 onClick = {
                     val c = mapView.mapCenter
@@ -418,7 +458,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
 
         // Locate me.
-        Box(
+        if (point == null) Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp)
@@ -432,6 +472,24 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             contentAlignment = Alignment.Center,
         ) { LiveIcon(colors.accent) }
 
+        if (trip != null && point != null && reading != null) {
+            RoutePointCard(
+                trip = trip,
+                index = pointIndex,
+                sim = pointSim.coerceAtMost(point.readings.size - 1),
+                reading = reading,
+                identity = pointIdentity,
+                station = pointStation,
+                note = pointIdentity?.takeIf { state.stationOf(it, pointFix) == null }?.let { matchNote(state.matchOf(it, it.plmn, pointFix)) },
+                onSim = { pointSim = it },
+                onIndex = { i -> trip.getOrNull(i)?.let { pointAt = it.timeMillis } },
+                onClose = { pointAt = null },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { cardHeight = it.height }
+                    .padding(start = 12.dp, end = 12.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp),
+            )
+        }
     }
 
     selected?.let { st ->
@@ -631,7 +689,7 @@ private fun fitTrip(map: MapView, trip: List<TrackPoint>) {
 }
 
 /** Signal colours along a route: green for a strong signal through red, grey without service. */
-private fun trackColor(p: TrackPoint): Int = when (powerQuality(p.dbm, p.rat ?: Rat.LTE)) {
+internal fun trackColor(p: TrackPoint): Int = when (powerQuality(p.dbm, p.rat ?: Rat.LTE)) {
     Quality.EXCELLENT -> 0xFF22C55E.toInt()
     Quality.GOOD -> 0xFF84CC16.toInt()
     Quality.FAIR -> 0xFFEAB308.toInt()
@@ -649,6 +707,31 @@ private class TrackOverlay(density: Float) : Overlay() {
     private val outline = Paint(line).apply { strokeWidth = 8f * density; color = 0x99000000.toInt() }
     private val a = android.graphics.Point()
     private val b = android.graphics.Point()
+    var onTap: (TrackPoint) -> Unit = {}
+    /** The point whose card is open, and the station it was served by. */
+    var selected: TrackPoint? = null
+    var station: GeoPoint? = null
+    private val reach = 28f * density
+    private val link = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f * density; color = 0xFFFFFFFF.toInt()
+        pathEffect = DashPathEffect(floatArrayOf(6f * density, 5f * density), 0f)
+    }
+
+    private fun nearest(e: MotionEvent, mapView: MapView): Pair<TrackPoint, Float>? {
+        val at = mapView.projection.fromPixels(e.x.toInt(), e.y.toInt())
+        val (i, metres) = TrackRecorder.nearest(trip, at.latitude, at.longitude) ?: return null
+        return trip[i] to mapView.projection.metersToPixels(metres.toFloat(), at.latitude, mapView.zoomLevelDouble)
+    }
+
+    /** How far from the route the screen was touched. */
+    fun distancePx(e: MotionEvent, mapView: MapView): Float = nearest(e, mapView)?.second ?: Float.MAX_VALUE
+
+    override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
+        val (point, px) = nearest(e, mapView) ?: return false
+        if (px > reach) return false
+        onTap(point)
+        return true
+    }
 
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow || trip.size < 2) return
@@ -676,7 +759,20 @@ private class TrackOverlay(density: Float) : Overlay() {
             canvas.drawCircle(b.x.toFloat(), b.y.toFloat(), ring.strokeWidth * 1.6f, ring)
             canvas.drawCircle(b.x.toFloat(), b.y.toFloat(), ring.strokeWidth * 1.6f, dot)
         }
+        selected?.let { p ->
+            projection.toPixels(GeoPoint(p.lat, p.lng), a)
+            station?.let {
+                projection.toPixels(it, b)
+                canvas.drawLine(a.x.toFloat(), a.y.toFloat(), b.x.toFloat(), b.y.toFloat(), link)
+            }
+            val r = ring.strokeWidth * 3.6f
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r + ring.strokeWidth, ring)
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r, dot)
+            mark.color = trackColor(p)
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r * 0.68f, mark)
+        }
     }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFFFFFFF.toInt() }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * density; color = 0xCC000000.toInt() }
 }
@@ -866,6 +962,8 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
     @Volatile var connected: List<Connected> = emptyList()
     @Volatile var showStations = true
     @Volatile var selectedId: String? = null
+    /** Distance of a touch from the shown route: whichever is nearer, the route or a station, opens. */
+    var routeDistance: (MotionEvent, MapView) -> Float = { _, _ -> Float.MAX_VALUE }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -940,7 +1038,7 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
             val d = Math.hypot((p.x - e.x).toDouble(), (p.y - e.y).toDouble()).toFloat()
             if (d < bestD) { bestD = d; best = s }
         }
-        if (best != null && bestD <= maxPx) { onTap(best); mapView.invalidate(); return true }
+        if (best != null && bestD <= maxPx && bestD <= routeDistance(e, mapView)) { onTap(best); mapView.invalidate(); return true }
         return false
     }
 }

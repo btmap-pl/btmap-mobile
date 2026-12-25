@@ -6,7 +6,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Tap a route to see what the phone had there.** A point of the route on the map opens a card with
+  the network, band, RSRP, RSRQ and SINR, the cell (eNB, PCI, channel) and its station, linked by a
+  dashed line. A strip in the signal colours moves along the whole route; with two SIMs, both can be
+  viewed. RSRQ, SINR and the network are in routes recorded since beta.22.
+
 ### Fixed
+- The map no longer draws over the screen's title.
 - **Neighbour cells matched by eNB.** The station database lacks the PCI of about half of the
   cells, and the nearest station that happened to have the same PCI was shown instead of the real
   one. Every eNB around that transmits on the channel is now weighed, by its distance and by its

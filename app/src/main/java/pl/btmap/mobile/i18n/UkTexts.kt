@@ -589,4 +589,8 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "not reported" to "модем не подає",
     "Matched by channel, PCI and place, as the phone gave no cell number" to "Підібрано за каналом, PCI і місцем, бо телефон не подав номера комірки",
     "estimate" to "оцінка",
+    "Tap the route to see the cell and signal at that place" to "Торкніться маршруту, щоб побачити соту й сигнал у цьому місці",
+    "Previous point" to "Попередня точка",
+    "Next point" to "Наступна точка",
+    "Place on the route" to "Місце на маршруті",
 )

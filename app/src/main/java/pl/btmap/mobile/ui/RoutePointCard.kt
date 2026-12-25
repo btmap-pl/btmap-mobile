@@ -1,0 +1,224 @@
+package pl.btmap.mobile.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import pl.btmap.core.api.Station
+import pl.btmap.core.location.Geo
+import pl.btmap.core.model.CellIdentity
+import pl.btmap.core.model.Plmn
+import pl.btmap.core.model.Rat
+import pl.btmap.core.radio.Operators
+import pl.btmap.core.track.SimReading
+import pl.btmap.core.track.TrackPoint
+import pl.btmap.mobile.i18n.Lang
+import pl.btmap.mobile.i18n.tr
+import pl.btmap.mobile.ui.theme.Btmap
+import java.text.SimpleDateFormat
+import java.util.Date
+import kotlin.math.roundToInt
+
+/** What the phone measured at one point of a route: signal, cell and its station, with a slider along the route. */
+@Composable
+internal fun RoutePointCard(
+    trip: List<TrackPoint>,
+    index: Int,
+    sim: Int,
+    reading: SimReading,
+    identity: CellIdentity?,
+    station: Station?,
+    /** Set when the station is a likely match, not one named by the cell number. */
+    note: String?,
+    onSim: (Int) -> Unit,
+    onIndex: (Int) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val point = trip[index]
+    val count = trip.size
+    val colors = Btmap.colors
+    val shape = RoundedCornerShape(20.dp)
+    val rat = reading.rat
+    val nr = rat == Rat.NR
+    Column(
+        modifier
+            .fillMaxWidth()
+            .shadow(12.dp, shape)
+            .clip(shape)
+            .background(colors.card)
+            // Touches on the card must not reach the map below.
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                listOfNotNull(networkName(reading.plmn), rat?.let { "${it.generation} ${reading.band.orEmpty()}".trim() }).joinToString(" · ")
+                    .ifEmpty { tr("Brak zasięgu", "No service") },
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(SimpleDateFormat("HH:mm:ss", Lang.locale).format(Date(point.timeMillis)), style = MaterialTheme.typography.labelLarge, color = colors.muted)
+            IconButton(onClose) { Icon(Icons.Outlined.Close, tr("Zamknij", "Close"), tint = colors.muted) }
+        }
+        Column(Modifier.padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (point.readings.size > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    point.readings.forEachIndexed { i, r ->
+                        val on = i == sim
+                        Text(
+                            networkName(r.plmn) ?: "SIM ${i + 1}",
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(if (on) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .border(1.dp, if (on) colors.accent else colors.divider, RoundedCornerShape(10.dp))
+                                .clickable { onSim(i) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else colors.muted,
+                        )
+                    }
+                }
+            }
+            Row {
+                Metric(
+                    when (rat) { Rat.NR -> "SS-RSRP"; Rat.WCDMA -> "RSCP"; Rat.GSM -> "RSSI"; else -> "RSRP" },
+                    reading.dbm, "dBm", powerQuality(reading.dbm, rat ?: Rat.LTE).color(), Modifier.weight(1.2f),
+                )
+                if (rat == null || nr || rat == Rat.LTE) {
+                    Metric(if (nr) "SS-RSRQ" else "RSRQ", reading.rsrq, "dB", rsrqQuality(reading.rsrq).color(), Modifier.weight(1f))
+                    Metric(if (nr) "SS-SINR" else "SINR", reading.snr, "dB", sinrQuality(reading.snr).color(), Modifier.weight(1f))
+                }
+            }
+            if (identity != null) {
+                val node = identity.nodeLabel?.let {
+                    when (identity.rat) { Rat.NR -> "gNB $it"; Rat.LTE -> "eNB $it"; Rat.WCDMA -> "RNC $it"; Rat.GSM -> "CI $it" }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        listOfNotNull(
+                            node, identity.physicalId?.let { "${physicalLabel(identity.rat)} $it" }, identity.channel?.let { "${channelLabel(identity.rat)} $it" },
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                    )
+                    if (station != null) {
+                        Text(
+                            listOfNotNull(station.address, formatDistance(Geo.distanceMeters(point.lat, point.lng, station.lat, station.lng)), note).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        if (count > 1) {
+            Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ onIndex(index - 1) }, enabled = index > 0) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, tr("Poprzedni punkt", "Previous point"))
+                }
+                RouteScrubber(trip, index, onIndex, Modifier.weight(1f))
+                IconButton({ onIndex(index + 1) }, enabled = index < count - 1) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, tr("Następny punkt", "Next point"))
+                }
+            }
+        }
+    }
+}
+
+/** The whole route as a strip in the signal colours; touch or drag to move along it. */
+@Composable
+private fun RouteScrubber(trip: List<TrackPoint>, index: Int, onIndex: (Int) -> Unit, modifier: Modifier) {
+    val move by rememberUpdatedState(onIndex)
+    val last = trip.size - 1
+    val label = tr("Miejsce na trasie", "Place on the route")
+    val thumb = MaterialTheme.colorScheme.onSurface
+    val gap = Btmap.colors.card
+    Canvas(
+        modifier
+            .height(48.dp)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat())
+                setProgress { move(it.roundToInt().coerceIn(0, last)); true }
+            }
+            .pointerInput(last) {
+                val inset = 10.dp.toPx()
+                fun at(x: Float) = ((x - inset) / (size.width - 2 * inset) * last).roundToInt().coerceIn(0, last)
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    move(at(down.position.x))
+                    drag(down.id) { it.consume(); move(at(it.position.x)) }
+                }
+            },
+    ) {
+        val inset = 10.dp.toPx()
+        val width = size.width - 2 * inset
+        val thick = 6.dp.toPx()
+        val y = size.height / 2
+        val slices = 60.coerceAtMost(trip.size)
+        val strip = Path().apply { addRoundRect(RoundRect(Rect(inset, y - thick / 2, inset + width, y + thick / 2), CornerRadius(thick / 2))) }
+        clipPath(strip) {
+            for (k in 0 until slices) {
+                // A hair wider than a slice, so no gaps show between them.
+                drawRect(Color(trackColor(trip[k * trip.size / slices])), Offset(inset + width * k / slices, y - thick / 2), Size(width / slices + 1f, thick))
+            }
+        }
+        val x = inset + width * index / last
+        drawCircle(gap, 11.dp.toPx(), Offset(x, y))
+        drawCircle(thumb, 8.dp.toPx(), Offset(x, y))
+    }
+}
+
+private fun networkName(plmn: String): String? = Plmn.parse(plmn)?.let { Operators.displayName(it, null) }
+
+@Composable
+private fun Metric(label: String, value: Int?, unit: String, color: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value?.toString() ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = if (value == null) Btmap.colors.faint else color)
+            if (value != null) Text(" $unit", Modifier.padding(bottom = 3.dp), style = MaterialTheme.typography.labelMedium, color = Btmap.colors.muted)
+        }
+    }
+}

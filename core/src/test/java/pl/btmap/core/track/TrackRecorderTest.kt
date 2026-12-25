@@ -75,4 +75,30 @@ class TrackRecorderTest {
         val trip = listOf(p(0, 52.0), p(1, 52.001), p(2, 52.002))
         assertEquals(222.0, TrackRecorder.lengthMeters(trip), 3.0)
     }
+
+    @Test
+    fun `touching the route finds the nearest point, also between two far apart`() {
+        fun at(lat: Double, t: Long) = TrackPoint(t, lat, 21.0, pl.btmap.core.model.Rat.LTE, -90, "1800")
+        val trip = listOf(at(52.0, 0), at(52.01, 1), at(52.02, 2)) // ~1.1 km apart
+        val (i, metres) = TrackRecorder.nearest(trip, 52.013, 21.0003)!!
+        assertEquals(1, i)
+        assertEquals(20.0, metres, 2.0) // to the line, not to the point 330 m away
+        assertEquals(2, TrackRecorder.nearest(trip, 52.03, 21.0)!!.first)
+        assertEquals(null, TrackRecorder.nearest(emptyList(), 52.0, 21.0))
+    }
+
+    @Test
+    fun `the serving cell is read back from a route point`() {
+        val p = TrackPoint(
+            0, 52.0, 21.0, pl.btmap.core.model.Rat.LTE, -105, "900", "LTE:${281993L * 256 + 73}:167:3764", -12, 4, "26003",
+            others = listOf(SimReading(pl.btmap.core.model.Rat.NR, -99, "3500", "NR::55:640704", -11, 9, "26006")),
+        )
+        val (own, other) = p.readings.map { it.identity!! }
+        assertEquals("281993:73", own.nodeLabel)
+        assertEquals(listOf(167, 3764, 8), listOf(own.physicalId, own.channel, own.band!!.number))
+        assertEquals("26003", own.plmn!!.numeric)
+        assertEquals(null, other.nodeLabel) // the 5G leg has no cell number
+        assertEquals(listOf(55, 78), listOf(other.physicalId, other.band!!.number))
+        assertEquals(null, TrackPoint(0, 52.0, 21.0, null, null, null).readings.single().identity)
+    }
 }
