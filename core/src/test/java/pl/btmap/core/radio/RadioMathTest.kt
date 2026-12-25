@@ -156,4 +156,11 @@ class RadioMathTest {
         assertEquals(881.6, Bands.gsm(190)!!.downlinkMhz!!, 0.001)
         assertEquals(890.0, Bands.gsm(0)!!.uplinkMhz!!, 0.001)
     }
+
+    @Test
+    fun `orange 700 is n28 also when the a22 modem says n14`() {
+        val band = Bands.nr(153150, intArrayOf(14))!!
+        assertEquals(28, band.number)
+        assertEquals(765.75 - 55, band.uplinkMhz!!, 0.01)
+    }
 }

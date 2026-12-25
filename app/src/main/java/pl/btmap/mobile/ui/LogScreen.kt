@@ -54,7 +54,7 @@ fun LogScreen(
     contentPadding: PaddingValues,
     onOpen: (LogEntry) -> Unit,
     onClear: () -> Unit,
-    onNeedStation: (CellIdentity) -> Unit,
+    onNeedStation: (LogEntry) -> Unit,
 ) {
     if (entries.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(contentPadding).padding(24.dp).enterAnimation()) {
@@ -118,11 +118,12 @@ private fun LogRow(
     time: SimpleDateFormat,
     modifier: Modifier,
     onOpen: (LogEntry) -> Unit,
-    onNeedStation: (CellIdentity) -> Unit,
+    onNeedStation: (LogEntry) -> Unit,
 ) {
     val id = e.identity
-    val station = state.stationOf(id)
-    LaunchedEffect(e.key) { onNeedStation(id) }
+    val station = state.stationOf(e)
+    val note = matchNote(state.matchOf(e))
+    LaunchedEffect(e.key) { onNeedStation(e) }
     val interaction = remember { MutableInteractionSource() }
     val live = e.lastSeenMillis > System.currentTimeMillis() - 10_000
     Column(modifier) {
@@ -174,7 +175,7 @@ private fun LogRow(
                 id.band?.let { Pill(it.label, Btmap.colors.accent) }
                 if (e.lastRole == CellRole.SECONDARY) Pill("SCell", Btmap.colors.muted, style = PillStyle.DASHED)
                 Text(
-                    station?.address ?: id.band?.shortName.orEmpty(),
+                    station?.address?.let { a -> listOfNotNull(a, note).joinToString(" · ") } ?: id.band?.shortName.orEmpty(),
                     color = if (station != null) Btmap.colors.accent else Btmap.colors.muted,
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                     maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),

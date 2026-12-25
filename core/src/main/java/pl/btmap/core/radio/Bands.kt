@@ -234,10 +234,11 @@ object Bands {
     /**
      * NR band at a downlink frequency. A band reported by the modem wins where bands overlap
      * (n7/n38/n41, n77/n78), but only when it actually contains the frequency: MediaTek modems
-     * report "n1" for every 5G NSA carrier.
+     * report "n1" for every 5G NSA carrier. n14 (the US FirstNet band) is not believed either: the
+     * Galaxy A22 reports it for Orange's 700 MHz, which is n28.
      */
     fun nrAt(mhz: Double?, reportedBands: IntArray? = null): Band? {
-        val reported = reportedBands?.filter { it > 0 }.orEmpty()
+        val reported = reportedBands?.filter { it > 0 && it != 14 }.orEmpty()
         val candidates = mhz?.let { f -> NR.filter { f >= it.dlMin && f <= it.dlMax } }.orEmpty()
         val row = candidates.firstOrNull { it.band in reported } ?: candidates.firstOrNull()
         val number = row?.band

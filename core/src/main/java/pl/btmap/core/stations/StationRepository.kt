@@ -87,7 +87,7 @@ class StationRepository(context: Context) {
     }
 
     /** A neighbour as measured: network, channel and PCI. */
-    data class Measured(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int)
+    data class Measured(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val anchor: Long? = null)
 
     private data class AreaKey(val source: StationSource, val mcc: Int, val mncs: Set<Int>, val lat: Long, val lng: Long, val version: Int)
 
@@ -112,7 +112,8 @@ class StationRepository(context: Context) {
     fun findNeighbours(cells: List<Measured>, lat: Double, lng: Double): Map<Measured, NeighbourMatch> = cells.distinct().mapNotNull { c ->
         lookupOrder().firstNotNullOfOrNull { source ->
             runCatching {
-                areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng)?.let { m ->
+                val anchor = c.anchor?.let { db.findNode(source, c.plmn.mcc.toInt(), c.plmn.mnc.toInt(), Rat.LTE, it) }
+                areaOf(source, c.plmn, lat, lng).find(c.plmn.mnc.toInt(), c.rat, c.channel, c.pci, lat, lng, anchor)?.let { m ->
                     NeighbourMatch(toStation(source, NodeKey(c.plmn, c.rat, m.cell.node ?: -1), m.cell.site), m.cell.node, m.cell.cid, m.cell.area, m.confidence)
                 }
                     // Nothing around uses the channel: an LTE cell heard from very far, or a 3G one.

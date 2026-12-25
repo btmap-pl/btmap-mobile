@@ -52,7 +52,7 @@ object Diagnostics {
                 appendLine("-- komórki od modemu:")
                 sim.cells.forEach { cell ->
                     val id = cell.identity
-                    val n = state.neighbourOf(cell, sim.registeredPlmn ?: sim.simPlmn)
+                    val n = state.neighbourOf(cell, sim.registeredPlmn ?: sim.simPlmn, sim.primary.takeIf { cell.role == pl.btmap.core.model.CellRole.SECONDARY })
                     appendLine(
                         "  ${cell.role} ${id.rat} plmn=${id.plmn} ch=${id.channel} pci=${id.physicalId} cid=${id.cid} node=${id.nodeLabel} " +
                             "tac=${id.areaCode} band=${id.band?.shortName} learned=${id.learned} dbm=${cell.signal.mainDbm} rsrq=${cell.signal.rsrq} snr=${cell.signal.snr} " +

@@ -19,6 +19,11 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Łódź, as PCIs repeat between cities. Play's gNB number is its eNB number with one more digit, so
   the station is now found by eNB, also where no database lists the gNB. 5G stations further than
   35 km away are never shown, and gNB numbers above 65535 (e.g. in Białystok) are read correctly.
+- **5G without a gNB number gets its station.** Samsung lists the 5G part of NSA only by channel
+  and PCI; the live screen and the log now show its station too, marked when it is uncertain. The
+  match knows which 5G bands repeat the PCI of the station's LTE cells (Play all, T-Mobile 2100).
+- **Orange's 5G 700 is n28.** The A22 modem calls it n14, a US band, which also gave a wrong uplink.
+- **Stations in the log** are judged from where the cell was caught, not from where the phone is now.
 - **Look-alike station numbers.** The online search no longer returns a station of another network.
 - **Shizuku shown as not installed.** On Android 11 and newer the app could not see Shizuku until
   its service was running and offered to install it again. It now says that the service is not

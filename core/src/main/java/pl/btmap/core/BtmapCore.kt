@@ -78,9 +78,19 @@ data class LiveState(
     fun isNewInDb(identity: CellIdentity): Boolean =
         pl.btmap.core.stations.DbCellKey.of(identity)?.let { dbCells[it]?.isEmpty() } == true
 
-    /** Database match for a neighbour seen by a SIM on [plmn]. */
-    fun neighbourOf(cell: Cell, plmn: Plmn?): StationRepository.NeighbourMatch? =
-        NeighbourKey.of(cell, plmn, fix)?.let { neighbours[it] }
+    /**
+     * Database match for a cell without a cell id, seen by a SIM on [plmn]: a neighbour, or the 5G
+     * leg of NSA. [anchor] is the LTE cell the 5G leg is attached to.
+     */
+    fun neighbourOf(cell: Cell, plmn: Plmn?, anchor: Cell? = null): StationRepository.NeighbourMatch? =
+        NeighbourKey.of(cell.identity, plmn, fix, anchor)?.let { neighbours[it] }
+
+    /** Station of a logged cell, judged from where it was caught and not from where the phone is now. */
+    fun stationOf(entry: LogEntry): Station? = stationOf(entry.identity, entry.place) ?: matchOf(entry)?.station
+
+    /** The match behind [stationOf] when the cell had no cell id; null when its number names the station. */
+    fun matchOf(entry: LogEntry): StationRepository.NeighbourMatch? =
+        NeighbourKey.of(entry.identity, entry.simPlmn, entry.place)?.let { neighbours[it] }
 
     /**
      * BTMap station of a cell. A search hit that is not a community node link and lies further than
@@ -88,12 +98,12 @@ data class LiveState(
      */
     fun stationOf(cell: Cell): Station? = stationOf(cell.identity)
 
-    fun stationOf(identity: CellIdentity): Station? {
+    fun stationOf(identity: CellIdentity, at: GeoFix? = fix): Station? {
         val station = NodeKey.of(identity)?.let { stations[it] } ?: return null
         // gNB numbers are not a fixed part of a 5G cell id, so a number can also fit a station of
         // another city (Warsaw's SA cell shown in Łódź): 5G is checked by distance even when listed.
-        if ((station.nodeLinked && identity.rat != Rat.NR) || fix == null) return station
-        val distance = Geo.distanceMeters(fix.lat, fix.lng, station.lat, station.lng)
+        if ((station.nodeLinked && identity.rat != Rat.NR) || at == null) return station
+        val distance = Geo.distanceMeters(at.lat, at.lng, station.lat, station.lng)
         return station.takeIf { distance <= MAX_UNLINKED_DISTANCE_M }
     }
 
@@ -189,9 +199,11 @@ class BtmapCore(
     }
 
     /** Looks up the BTMap station of a cell that is not being served right now (e.g. from the log). */
-    fun ensureStation(identity: CellIdentity) {
-        NodeKey.of(identity)?.let { lookup(listOf(it)) }
-        lookupCells(listOf(identity))
+    fun ensureStation(entry: LogEntry) {
+        NodeKey.of(entry.identity)?.let { lookup(listOf(it), entry.place) }
+        lookupCells(listOf(entry.identity))
+        val at = entry.place ?: return
+        NeighbourKey.of(entry.identity, entry.simPlmn, at)?.let { nameByPlace(listOf(it), at) }
     }
 
     private val _mode = MutableStateFlow(PowerMode.LIVE)
@@ -350,7 +362,7 @@ class BtmapCore(
     /** Looks up BTMap stations for serving cells that were not resolved yet. */
     private fun resolveStations(snap: NetworkSnapshot) {
         // Serving cells, and neighbours whose eNB is already known (learned earlier on this phone).
-        lookup(snap.sims.flatMap { sim -> sim.cells }.mapNotNull(NodeKey::of))
+        lookup(snap.sims.flatMap { sim -> sim.cells }.mapNotNull(NodeKey::of), _state.value.fix)
         lookupCells(snap.sims.flatMap { sim -> sim.cells.filter { it.isServing }.map { it.identity } })
     }
 
@@ -367,18 +379,24 @@ class BtmapCore(
     }
 
     /**
-     * Names measured neighbours (channel + PCI) with the likeliest eNB around (see NeighbourArea).
+     * Names cells measured without a cell id (channel + PCI only) with the likeliest station around
+     * (see NeighbourArea): neighbours, and the 5G leg of NSA.
      */
     private fun resolveNeighbours(snap: NetworkSnapshot) {
         val state = _state.value
         val fix = state.fix ?: return
         val keys = snap.sims.flatMap { sim ->
             val plmn = sim.registeredPlmn ?: sim.simPlmn
-            sim.cells.filter { it.role == CellRole.NEIGHBOUR }.mapNotNull { NeighbourKey.of(it, plmn, fix) }
+            sim.cells.mapNotNull { NeighbourKey.of(it.identity, plmn, fix, sim.primary.takeIf { _ -> it.role == CellRole.SECONDARY }) }
         }.distinct()
+        nameByPlace(keys, fix)
+    }
+
+    private fun nameByPlace(keys: List<NeighbourKey>, fix: GeoFix) {
+        val state = _state.value
         if (keys.all { it in state.neighbours }) return
         scope.launch(Dispatchers.IO) {
-            val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci) }
+            val cells = keys.associateWith { StationRepository.Measured(it.plmn, it.rat, it.channel, it.pci, it.anchor) }
             val matches = stations.findNeighbours(cells.values.toList(), fix.lat, fix.lng)
             val found = keys.associateWith { k -> matches[cells.getValue(k)] ?: learnedMatch(k) }
             _state.update { it.copy(neighbours = (it.neighbours + found).let { m -> if (m.size > 2_000) found else m }) }
@@ -393,7 +411,8 @@ class BtmapCore(
         return StationRepository.NeighbourMatch(NodeKey.of(id)?.let(stations::find), id.nodeId, id.localCellId?.toLong(), id.areaCode, confidence = 0.0)
     }
 
-    private fun lookup(candidates: List<NodeKey>) {
+    /** [fix]: where the cells were heard. */
+    private fun lookup(candidates: List<NodeKey>, fix: GeoFix?) {
         val keys = candidates.distinct().filter { it !in _state.value.stations }
         val now = System.currentTimeMillis()
         for (key in keys) {
@@ -404,7 +423,6 @@ class BtmapCore(
             scope.launch {
                 try {
                     // The user's own file and BTSearch (when downloaded) first, then btmap.pl online.
-                    val fix = _state.value.fix
                     val near = { s: Station -> fix == null || Geo.distanceMeters(fix.lat, fix.lng, s.lat, s.lng) <= LiveState.MAX_UNLINKED_DISTANCE_M }
                     // A Play 5G cell without a listed gNB is on the station of its eNB.
                     val station = listOfNotNull(key, key.lteTwin).firstNotNullOfOrNull { k ->
@@ -437,14 +455,17 @@ class BtmapCore(
  * A neighbour as the modem reports it: network of the SIM, technology, channel and PCI, plus the
  * area (~2 km grid) it was seen in, because the same PCI on the same channel exists all over Poland.
  */
-data class NeighbourKey(val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val area: Long) {
+data class NeighbourKey(
+    val plmn: Plmn, val rat: Rat, val channel: Int, val pci: Int, val area: Long,
+    /** eNB of the LTE cell a 5G leg is attached to: the leg is usually on the same mast. */
+    val anchor: Long? = null,
+) {
     companion object {
-        fun of(cell: Cell, simPlmn: Plmn?, fix: GeoFix?): NeighbourKey? {
-            val id = cell.identity
+        fun of(id: CellIdentity, simPlmn: Plmn?, fix: GeoFix?, anchor: Cell? = null): NeighbourKey? {
             if (id.cid != null || fix == null) return null
             val plmn = id.plmn ?: simPlmn ?: return null
             val area = Math.round(fix.lat * 50) * 100_000 + Math.round(fix.lng * 50)
-            return NeighbourKey(plmn, id.rat, id.channel ?: return null, id.physicalId ?: return null, area)
+            return NeighbourKey(plmn, id.rat, id.channel ?: return null, id.physicalId ?: return null, area, anchor?.identity?.takeIf { it.rat == Rat.LTE && id.rat == Rat.NR }?.nodeId)
         }
     }
 }

@@ -217,7 +217,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                 }
                 Spacer(Modifier.height(18.dp))
                 IdentityGrid(cell, carrier?.bandwidthLabel, state)
-                StationBlock(cell, state, stationUrl)
+                StationBlock(cell, state, stationUrl, sim)
             }
         }
 
@@ -478,10 +478,12 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
 }
 
 @Composable
-private fun StationBlock(cell: Cell, state: LiveState, stationUrl: (Station) -> String) {
+private fun StationBlock(cell: Cell, state: LiveState, stationUrl: (Station) -> String, sim: SimState) {
     // Every technology: LTE/NR by eNB/gNB, 3G by RNC + cell id, 2G by LAC + cell id.
-    if (pl.btmap.core.api.NodeKey.of(cell) == null) return
-    val station = state.stationOf(cell)
+    // A 5G leg without a gNB number is matched by its channel, PCI and place.
+    val match = if (pl.btmap.core.api.NodeKey.of(cell) != null) null
+        else state.neighbourOf(cell, sim.registeredPlmn ?: sim.simPlmn, sim.primary.takeIf { cell.role == CellRole.SECONDARY })?.takeIf { it.station != null } ?: return
+    val station = match?.station ?: state.stationOf(cell)
     val context = LocalContext.current
     Spacer(Modifier.height(16.dp))
     if (station == null) {
@@ -522,7 +524,7 @@ private fun StationBlock(cell: Cell, state: LiveState, stationUrl: (Station) -> 
                 style = MaterialTheme.typography.bodyLarge, maxLines = 5, overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOfNotNull(station.stationId, station.bands.takeIf { it.isNotEmpty() }?.joinToString(" · ")).joinToString("  ·  "),
+                listOfNotNull(matchNote(match), station.stationId, station.bands.takeIf { it.isNotEmpty() }?.joinToString(" · ")).joinToString("  ·  "),
                 style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
             )
         }
@@ -674,6 +676,10 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
     }
 }
 
+/** How far a match without a cell number can be trusted; null when it needs no remark. */
+internal fun matchNote(match: pl.btmap.core.stations.StationRepository.NeighbourMatch?): String? =
+    if (match == null || match.sure) null else if (match.likely) tr("prawdopodobnie", "probably") else tr("niepewne", "uncertain")
+
 @Composable
 private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     val id = cell.identity
@@ -685,7 +691,7 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
     // Every neighbour is named, however far; a doubtful choice between stations says so.
     val subtitle = listOfNotNull(
         station?.address, away?.let(::formatDistance),
-        if (match == null || match.sure) null else if (match.likely) tr("prawdopodobnie", "probably") else tr("niepewne", "uncertain"),
+        matchNote(match),
     ).joinToString(" · ")
     val nodeLabel = id.nodeLabel ?: match?.nodeId?.let { node -> match.localCellId?.let { "$node:$it" } ?: node.toString() }
     ListRow(

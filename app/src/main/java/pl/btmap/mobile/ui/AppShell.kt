@@ -85,7 +85,7 @@ fun AppShell(
     core: BtmapCore,
     stationUrl: (Station) -> String,
     onClearLog: () -> Unit,
-    onNeedStation: (CellIdentity) -> Unit,
+    onNeedStation: (LogEntry) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.LIVE) }
     // The Modem tab exists only with root (Qualcomm DIAG); without it the app falls back to Live.

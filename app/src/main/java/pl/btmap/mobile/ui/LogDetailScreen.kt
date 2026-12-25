@@ -71,7 +71,8 @@ fun LogDetailScreen(
     val id = entry.identity
     val operator = Operators.byPlmn(id.plmn)
     val brand = operator?.let { Btmap.colors.brand(Color(it.color)) } ?: Btmap.colors.accent
-    val station = state.stationOf(id)
+    val station = state.stationOf(entry)
+    val match = state.matchOf(entry)
     val clock = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val isNode = id.rat == Rat.LTE || id.rat == Rat.NR
 
@@ -208,8 +209,8 @@ fun LogDetailScreen(
 
         // Station
         if (station != null) {
-            StationCard(station, entry, stationUrl, Modifier.enterAnimation(5))
-        } else if (pl.btmap.core.api.NodeKey.of(id) != null) {
+            StationCard(station, entry, match, stationUrl, Modifier.enterAnimation(5))
+        } else {
             DetailCard(Modifier.enterAnimation(5)) {
                 CardTitle(tr("Stacja", "Station"))
                 Text(tr("Tej komórki nie ma jeszcze w pobranej bazie stacji.", "This cell is not in the downloaded station database yet."), color = Btmap.colors.muted)
@@ -343,7 +344,7 @@ private class CaughtOverlay(
 }
 
 @Composable
-private fun StationCard(station: Station, entry: LogEntry, stationUrl: (Station) -> String, modifier: Modifier) {
+private fun StationCard(station: Station, entry: LogEntry, match: pl.btmap.core.stations.StationRepository.NeighbourMatch?, stationUrl: (Station) -> String, modifier: Modifier) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
     val fix = entry.lastFix ?: entry.bestFix
@@ -361,6 +362,13 @@ private fun StationCard(station: Station, entry: LogEntry, stationUrl: (Station)
             PinIcon(Btmap.colors.accent)
             Spacer(Modifier.width(10.dp))
             Text(station.address, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Btmap.colors.accent, modifier = Modifier.weight(1f))
+        }
+        if (match != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                listOfNotNull(tr("Dobrana po kanale, PCI i miejscu, bo telefon nie podał numeru komórki", "Matched by channel, PCI and place, as the phone gave no cell number"), matchNote(match)).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
+            )
         }
         Spacer(Modifier.height(8.dp))
         KeyValues(

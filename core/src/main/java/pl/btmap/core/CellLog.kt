@@ -44,6 +44,8 @@ data class LogEntry(
     val lastFix: GeoFix?,
 ) {
     val plmn: Plmn? get() = identity.plmn ?: simPlmn
+    /** Where it was heard best, else last: the place to judge its station from. */
+    val place: GeoFix? get() = bestFix ?: lastFix
 }
 
 /**

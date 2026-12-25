@@ -39,8 +39,11 @@ class NeighbourArea(cells: List<AreaCell>, private val mcc: Int) {
         .filter { it.mnc in NETWORKS && it.rat == Rat.LTE && it.node != null && it.cid != null && it.pci != null }
         .groupBy { Triple(it.mnc, it.node!! % 100_000, it.cid!! % 5) }
 
-    /** The likeliest cell; null when nothing around transmits on the channel. */
-    fun find(mnc: Int, rat: Rat, channel: Int, pci: Int, lat: Double, lng: Double): Match? {
+    /**
+     * The likeliest cell; null when nothing around transmits on the channel. [anchor] is the station
+     * of the LTE cell when the cell looked for is its 5G leg.
+     */
+    fun find(mnc: Int, rat: Rat, channel: Int, pci: Int, lat: Double, lng: Double, anchor: DbSite? = null): Match? {
         val mhz = if (rat == Rat.NR) Bands.nr(channel)?.downlinkMhz?.toInt() else null
         val candidates = byChannel[Triple(mnc, rat, channel)].orEmpty() +
             (mhz?.let { m -> withoutChannel[mnc to rat]?.filter { sameBand(it.band!!, m) } }.orEmpty())
@@ -50,7 +53,8 @@ class NeighbourArea(cells: List<AreaCell>, private val mcc: Int) {
             val km = Geo.distanceMeters(lat, lng, c.site.lat, c.site.lng) / 1000.0
             // LTE is sometimes heard from very far; 5G from another town is always a wrong match.
             if (rat == Rat.NR && km > 2 * CellRange.maxKm(rat, channel)) continue
-            val weight = likelihood(c, pci) / (1 + (km / reach).pow(3.5))
+            val onAnchor = anchor != null && Geo.distanceMeters(anchor.lat, anchor.lng, c.site.lat, c.site.lng) < 150
+            val weight = likelihood(c, pci) / (1 + (km / reach).pow(3.5)) * (if (onAnchor) SAME_MAST else 1.0)
             val key = group(c)
             if (weight > (best[key]?.second ?: -1.0)) best[key] = c to weight
         }
@@ -91,11 +95,26 @@ class NeighbourArea(cells: List<AreaCell>, private val mcc: Int) {
             }
             if (same) p = maxOf(p, 0.8)
         }
-        // The 5G cell repeats a PCI of the station's LTE cells: always at Play, sometimes at N!.
-        if (c.rat == Rat.NR && lteOfSite[c.mnc to c.siteId].orEmpty().any { it.pci == pci }) {
-            p = maxOf(p, when (c.mnc) { PLAY -> 0.85; in NETWORKS -> 0.2; else -> 0.03 })
-        }
+        if (c.rat == Rat.NR && lteOfSite[c.mnc to c.siteId].orEmpty().any { it.pci == pci }) p = maxOf(p, repeatsLte(c))
         return p
+    }
+
+    /**
+     * How often a 5G cell repeats a PCI of its station's LTE cells, by BTSearch: Play 7348 of 7403,
+     * Orange on 2100 628 of 717, on 3500 7% and on 700 4%; T-Mobile (a part of its cells) on 2100
+     * all 66 and on 3500 7 of 61. With this, Orange's 5G station is right in 84% of simulated
+     * measurements on 700, 98% on 2100 and 87% on 3500, Play's in 98%.
+     */
+    private fun repeatsLte(c: AreaCell): Double {
+        val mhz = c.band ?: Bands.nr(c.channel)?.downlinkMhz?.toInt() ?: 0
+        return when {
+            c.mnc == PLAY -> 0.85
+            c.mnc == T_MOBILE && mhz in 2_000..2_200 -> 0.85
+            c.mnc == ORANGE && mhz in 2_000..2_200 -> 0.8
+            c.mnc in NETWORKS && mhz > 3_000 -> 0.08
+            c.mnc in NETWORKS -> 0.04
+            else -> 0.02
+        }
     }
 
     /** Whether two cells of an eNB point the same way, by how each network numbers its cells. */
@@ -124,7 +143,11 @@ class NeighbourArea(cells: List<AreaCell>, private val mcc: Int) {
         private const val POLAND = 260
         private const val PLAY = 6
         /** T-Mobile and Orange: the shared N! network. */
-        private val NETWORKS = setOf(2, 3)
+        private const val T_MOBILE = 2
+        private const val ORANGE = 3
+        private val NETWORKS = setOf(T_MOBILE, ORANGE)
+        /** How much likelier the mast of the LTE anchor is for its 5G leg than another at that distance. */
+        private const val SAME_MAST = 8.0
 
         /** Operators whose cells help to recognise those of [mnc]. */
         fun helpers(mcc: Int, mnc: Int): Set<Int> = if (mcc == POLAND && mnc in NETWORKS) NETWORKS else setOf(mnc)

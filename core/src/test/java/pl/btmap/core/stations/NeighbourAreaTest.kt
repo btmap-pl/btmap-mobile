@@ -77,4 +77,27 @@ class NeighbourAreaTest {
         val area = NeighbourArea(listOf(nr(s), lte(s, 6, 30001, 36, 1675, 210), nr(t), lte(t, 6, 30002, 36, 1675, 333)), 260)
         assertEquals("play", area.at(6, 640704, 210, Rat.NR)!!.cell.site.name)
     }
+
+    @Test
+    fun `T-Mobile's 5G 2100 repeats the lte pci, its 5G 700 does not`() {
+        val near = site("bliska", 1.5)
+        val far = site("dalsza", 3.0)
+        fun nr(at: Pair<DbSite, Long>, band: Int) = AreaCell(2, Rat.NR, null, null, null, null, null, band, at.first, at.second)
+        val area = NeighbourArea(
+            listOf(near, far).flatMap { listOf(nr(it, 2100), nr(it, 700)) } + lte(near, 2, 130001, 11, 1450, 333) + lte(far, 2, 130002, 11, 1450, 210), 260,
+        )
+        val n1 = area.at(2, 426290, 210, Rat.NR)!!
+        assertEquals("dalsza", n1.cell.site.name)
+        assertTrue(n1.confidence >= NeighbourArea.SURE)
+    }
+
+    @Test
+    fun `the 5G leg is taken to be on the mast of its lte cell`() {
+        val near = site("bliska", 1.5)
+        val anchor = site("kotwica", 2.0)
+        fun nr(at: Pair<DbSite, Long>) = AreaCell(3, Rat.NR, null, null, null, null, null, 700, at.first, at.second)
+        val area = NeighbourArea(listOf(nr(near), nr(anchor)), 260)
+        assertEquals("bliska", area.at(3, 153150, 194, Rat.NR)!!.cell.site.name)
+        assertEquals("kotwica", area.find(3, Rat.NR, 153150, 194, 52.0, 21.0, anchor.first)!!.cell.site.name)
+    }
 }
