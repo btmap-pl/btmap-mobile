@@ -5,6 +5,7 @@ import android.content.Context
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import android.os.Looper
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -46,11 +47,18 @@ class LocationTracker(context: Context) {
         minDistanceM: Float = 0f,
     ): Flow<GeoFix> = callbackFlow {
         var lastGpsAt = 0L
-        val listener = LocationListener { loc ->
-            val isGps = loc.provider == LocationManager.GPS_PROVIDER
-            if (isGps) lastGpsAt = loc.time
-            else if (loc.time - lastGpsAt < STALE_GPS_MS) return@LocationListener
-            trySend(loc.toFix())
+        // Not a lambda: below Android 11 the other three have no default, and the phone calls them.
+        val listener = object : LocationListener {
+            override fun onLocationChanged(loc: Location) {
+                val isGps = loc.provider == LocationManager.GPS_PROVIDER
+                if (isGps) lastGpsAt = loc.time
+                else if (loc.time - lastGpsAt < STALE_GPS_MS) return
+                trySend(loc.toFix())
+            }
+            @Deprecated("Called only below Android 10")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
         }
         val providers = wanted.filter {
             it == LocationManager.PASSIVE_PROVIDER || runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)
