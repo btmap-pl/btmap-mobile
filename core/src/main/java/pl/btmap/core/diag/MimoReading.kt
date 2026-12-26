@@ -3,6 +3,7 @@ package pl.btmap.core.diag
 import pl.btmap.core.model.Band
 import pl.btmap.core.model.Carrier
 import pl.btmap.core.model.Rat
+import kotlin.math.roundToInt
 
 /** What a carrier of the data SIM uses now: MIMO layers and modulation of its downlink. */
 data class MimoReading(
@@ -15,6 +16,8 @@ data class MimoReading(
     val bitsPerSymbol: Int,
     /** Wall-clock time of the measurement. */
     val at: Long,
+    /** Average modulation and coding scheme, 0–28: how much data the network dares to put in a block. */
+    val mcs: Int? = null,
 ) {
     /** "4×4". */
     val mimoLabel: String get() = "$layers×$layers"
@@ -46,7 +49,7 @@ data class MimoReading(
             fun pci(carriers: List<Carrier>) = carriers.singleOrNull { it.rat == mimo.rat && it.band == band }?.physicalId
             val pci = pci(before)
             if (pci != pci(after)) return null
-            return MimoReading(mimo.rat, band, pci, used(mimo.layers) ?: return null, used(mimo.modulation) ?: return null, at)
+            return MimoReading(mimo.rat, band, pci, used(mimo.layers) ?: return null, used(mimo.modulation) ?: return null, at, mimo.mcs?.roundToInt())
         }
 
         /** From Qualcomm's modem log, which does not say the carrier: only when the SIM has one of that technology. */
@@ -54,7 +57,7 @@ data class MimoReading(
             val carrier = carriers.singleOrNull { it.rat == rat } ?: return null
             return MimoReading(
                 rat, carrier.band ?: return null, carrier.physicalId,
-                used(stats.layers) ?: return null, used(stats.modulation) ?: return null, at,
+                used(stats.layers) ?: return null, used(stats.modulation) ?: return null, at, stats.mcsAvg.roundToInt(),
             )
         }
 

@@ -92,6 +92,7 @@ object CarrierResolver {
                 bandwidthKhz = pc.bandwidthKhz,
                 source = named?.second ?: CarrierSource.REPORTED,
                 range = pc.range,
+                uplinkKhz = pc.uplinkKhz,
                 cell = cell,
                 identity = identity,
             )

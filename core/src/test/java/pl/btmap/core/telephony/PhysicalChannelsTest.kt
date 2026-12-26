@@ -29,6 +29,8 @@ class PhysicalChannelsTest {
         assertEquals(5000, plus[0].bandwidthKhz)
         assertEquals(364, plus[1].pci)
         assertEquals(3, plus[1].band)
+        // The phone sends on the primary carrier only.
+        assertEquals(listOf(5000, 0), plus.map { it.uplinkKhz })
     }
 
     @Test
@@ -59,6 +61,7 @@ class PhysicalChannelsTest {
         assertEquals(10000, carriers[0].bandwidthKhz)
         assertEquals(null, carriers[1].channel)
         assertEquals(1, carriers[1].band)
+        assertEquals("a modem that leaves the uplink out", listOf(null, null), carriers.map { it.uplinkKhz })
     }
 
     @Test

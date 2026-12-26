@@ -39,6 +39,8 @@ data class Carrier(
     val signalAgeMs: Long? = null,
     /** Set when the modem reports it; what is known of a carrier without a band. */
     val range: FrequencyRange? = null,
+    /** Width of the uplink on this carrier, 0 = the phone only receives on it; null when unknown. */
+    val uplinkKhz: Int? = null,
 ) {
     val bandwidthMhz: Int? get() = bandwidthKhz?.let { it / 1000 }
 

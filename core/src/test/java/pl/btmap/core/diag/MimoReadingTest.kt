@@ -61,6 +61,7 @@ class MimoReadingTest {
         )
         val one = MimoReading.of(stats, Rat.LTE, listOf(carrier(3, true), carrier(78, false, rat = Rat.NR)), 5)!!
         assertEquals("4×4" to "256QAM", one.mimoLabel to one.modulationLabel)
+        assertEquals(20, one.mcs)
         assertNull(MimoReading.of(stats, Rat.LTE, listOf(carrier(3, true), carrier(8, false)), 5))
     }
 

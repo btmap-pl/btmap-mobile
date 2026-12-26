@@ -21,6 +21,8 @@ data class PhysicalChannel(
     val bandwidthKhz: Int?,
     val downlinkKhz: Long?,
     val range: FrequencyRange? = null,
+    /** Width of the uplink on this carrier, 0 = the phone only receives on it; null when the modem does not say. */
+    val uplinkKhz: Int? = null,
 )
 
 /**
@@ -82,7 +84,9 @@ class PhysicalChannelReader(context: Context) {
                 val idx = line.indexOf("mPhysicalChannelConfigs=")
                 if (idx < 0 || phone < 0) continue
                 val list = ENTRY.findAll(line.substring(idx)).mapNotNull { parseEntry(it.groupValues[1]) }.toList()
-                result[phone] = list.sortedByDescending { it.primary }
+                // The primary carrier always sends: a zero there means that this modem leaves the uplink out.
+                val sends = list.any { it.primary && (it.uplinkKhz ?: 0) > 0 }
+                result[phone] = list.map { if (sends) it else it.copy(uplinkKhz = null) }.sortedByDescending { it.primary }
             }
             return result
         }
@@ -108,6 +112,7 @@ class PhysicalChannelReader(context: Context) {
                 bandwidthKhz = int("mCellBandwidthDownlinkKhz")?.takeIf { it > 0 },
                 downlinkKhz = f["mDownlinkFrequency"]?.toLongOrNull()?.takeIf { it > 0 },
                 range = f["mFrequencyRange"]?.let { name -> FrequencyRange.entries.firstOrNull { it.name == name.uppercase() } },
+                uplinkKhz = int("mCellBandwidthUplinkKhz"),
             )
         }
     }

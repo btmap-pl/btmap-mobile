@@ -15,6 +15,8 @@ data class MimoCarrier(
     val layers: Map<Int, Double>,
     /** Bits per symbol (2 = QPSK, 4, 6, 8 = 256QAM) → share (0–1). */
     val modulation: Map<Int, Double>,
+    /** Average modulation and coding scheme (0–28) of the first transmissions; null when there were none. */
+    val mcs: Double? = null,
 ) {
     val layersMax: Int get() = layers.keys.maxOrNull() ?: 0
     /** The number of layers used most of the time. */
@@ -88,6 +90,8 @@ class MtkMimo {
             blocks = list.size,
             layers = list.groupingBy { it.layers }.eachCount().mapValues { it.value / list.size.toDouble() }.toSortedMap(),
             modulation = list.flatMap { it.modulation.asList() }.groupingBy { it }.eachCount().mapValues { it.value / streams }.toSortedMap(),
+            // 28–31 mark retransmissions: they carry no scheme of their own (28 is one in the 64QAM table only).
+            mcs = list.flatMap { it.mcs.asList() }.filter { it <= 27 }.takeIf { it.isNotEmpty() }?.average(),
         )
     }.sortedWith(compareBy({ it.rat != Rat.LTE }, { it.index ?: 0 }))
 
