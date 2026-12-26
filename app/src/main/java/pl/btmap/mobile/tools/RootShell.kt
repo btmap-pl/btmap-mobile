@@ -36,6 +36,11 @@ object RootShell {
         collect(process, timeoutSeconds)
     }.getOrDefault(-1 to "")
 
+    /** Starts a command as root that keeps writing; the caller reads its output and destroys it. */
+    fun stream(vararg command: String): Process? = runCatching {
+        ProcessBuilder("su", "-c", command.joinToString(" ") { quote(it) }).redirectErrorStream(true).start()
+    }.getOrNull()
+
     /**
      * Waits for [process] while reading its output. Reading only after it exits deadlocks on large
      * output (`getprop`, `dumpsys`): the process blocks on a full pipe and never exits.

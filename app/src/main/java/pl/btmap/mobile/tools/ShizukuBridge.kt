@@ -117,11 +117,25 @@ class ShizukuBridge(context: Context) {
     fun exec(vararg command: String): Pair<Int, String> =
         if (_rootActive.value) RootShell.exec(*command) else shizukuExec(*command)
 
-    private fun shizukuExec(vararg command: String): Pair<Int, String> = runCatching {
+    /**
+     * Starts a command that keeps writing (a log reader) through root (when on) or Shizuku; null when
+     * neither is available. The caller reads its output and destroys it.
+     */
+    fun stream(vararg command: String): Process? = when {
+        _rootActive.value -> RootShell.stream(*command)
+        _status.value == Status.READY -> runCatching { newProcess(*command) }.getOrNull()
+        else -> null
+    }
+
+    private fun newProcess(vararg command: String): Process {
         val method = Shizuku::class.java.getDeclaredMethod(
             "newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java,
         ).apply { isAccessible = true }
-        val process = method.invoke(null, arrayOf(*command), null, null) as Process
+        return method.invoke(null, arrayOf(*command), null, null) as Process
+    }
+
+    private fun shizukuExec(vararg command: String): Pair<Int, String> = runCatching {
+        val process = newProcess(*command)
         val out = process.inputStream.bufferedReader().readText() + process.errorStream.bufferedReader().readText()
         process.waitFor() to out
     }.getOrDefault(-1 to "")

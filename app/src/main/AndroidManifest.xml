@@ -8,11 +8,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- MIMO is measured over mobile data also while the phone is on Wi-Fi. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
     <!-- Since Android 11 an app sees only the packages it names. Without this Shizuku looked "not
          installed" until its service was running (then it contacts us and becomes visible). -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- MediaTek's modem logger: the MIMO measurement. -->
+        <package android:name="com.debug.loggerui" />
     </queries>
 
     <application

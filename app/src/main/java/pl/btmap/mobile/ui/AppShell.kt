@@ -89,7 +89,14 @@ fun AppShell(
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.LIVE) }
     // The Modem tab exists only with root (Qualcomm DIAG); without it the app falls back to Live.
-    val rootActive by (androidx.compose.ui.platform.LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shizuku = (context.applicationContext as pl.btmap.mobile.BtmapApp).shizuku
+    val rootActive by shizuku.rootActive.collectAsStateWithLifecycle()
+    val shizukuStatus by shizuku.status.collectAsStateWithLifecycle()
+    // Phones with MediaTek's modem logger can measure MIMO through Shizuku or root.
+    val mimoSupported = remember { pl.btmap.mobile.tools.MimoMeter.isSupported(context) }
+    val showMimo = mimoSupported &&
+        (rootActive || (settings.shizukuEnabled && shizukuStatus == pl.btmap.mobile.tools.ShizukuBridge.Status.READY))
     val tabs = if (rootActive) Tab.entries else Tab.entries - Tab.MODEM
     if (tab !in tabs) tab = Tab.LIVE
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -143,6 +150,7 @@ fun AppShell(
                         Tab.LIVE -> LiveScreen(
                             state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
                             showModem = rootActive && settings.modemOnLive,
+                            showMimo = showMimo,
                             onOpenModem = { tab = Tab.MODEM },
                         )
                         Tab.MODEM -> ModemScreen(settings, onSettingsChange, tabPadding)

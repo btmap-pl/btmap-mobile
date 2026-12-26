@@ -2324,7 +2324,7 @@ private fun <T> M3Segmented(options: List<Pair<T, String>>, selected: T, onSelec
 }
 
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     text: String,
     enabled: Boolean = true,
     primary: Boolean = false,
