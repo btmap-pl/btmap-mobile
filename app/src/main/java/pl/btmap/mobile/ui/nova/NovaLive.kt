@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -194,14 +196,21 @@ internal fun NovaLive(live: LiveState, settings: Settings, onSettingsChange: ((S
                 "© OpenStreetMap", Modifier.align(Alignment.TopEnd).offset(y = sheet - 20.dp).padding(end = 16.dp),
                 style = text(9.5).copy(shadow = Shadow(nova.background, Offset.Zero, 8f)), color = nova.muted,
             )
-            TopControls(sims, view, frozen != null, Modifier.padding(start = 12.dp, end = 12.dp, top = top), { slot -> onSettingsChange { it.copy(liveSlot = slot) } }) {
-                frozen = if (frozen == null) live else null
-            }
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Spacer(Modifier.height(sheet - 6.dp))
+                // The controls stay in place while the sheet slides over them. They are in here all the same:
+                // the scrolling column covers the screen and would take every touch meant for them.
+                Box(Modifier.fillMaxWidth().height(sheet - 6.dp)) {
+                    TopControls(
+                        sims, view, frozen != null,
+                        Modifier.graphicsLayer { translationY = scroll.value.toFloat() }.padding(start = 12.dp, end = 12.dp, top = top),
+                        onView = { slot -> onSettingsChange { it.copy(liveSlot = slot) } }, onPause = { frozen = if (frozen == null) live else null },
+                    )
+                }
                 AnimatedContent(
                     view,
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp)).background(nova.background)
+                        // A touch on the sheet does not reach the controls it covers.
+                        .pointerInput(Unit) {}
                         // Never shorter than the screen, so the map does not show below a short sheet.
                         .heightIn(min = with(density) { context.resources.displayMetrics.heightPixels.toDp() }),
                     transitionSpec = { (fadeIn(tween(300)) + slideInVertically(tween(450, easing = NovaEase)) { it / 40 }) togetherWith fadeOut(tween(120)) },
