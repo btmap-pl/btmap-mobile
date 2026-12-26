@@ -1,8 +1,10 @@
 package pl.btmap.mobile.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -37,9 +39,16 @@ fun mimoSource(shizukuEnabled: Boolean): MimoSource? {
     }
 }
 
+/** True while [MimoEffect] is on screen: this phone can tell, so the rows have their place. */
+private val mimoWatched = mutableStateOf(false)
+
 /** Keeps [MimoMeter.readings] up to date for as long as it is on screen. */
 @Composable
 fun MimoEffect(source: MimoSource, core: BtmapCore) {
+    DisposableEffect(Unit) {
+        mimoWatched.value = true
+        onDispose { mimoWatched.value = false }
+    }
     val app = LocalContext.current.applicationContext as BtmapApp
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     fun carriers(): List<Carrier> = core.state.value.let { s -> s.snapshot.sims.firstOrNull { it.isDataSim }?.let(s::carriersOf) }.orEmpty()
@@ -77,8 +86,8 @@ fun mimoRows(sim: SimState?, carrier: Carrier?): List<Pair<String, String?>> {
     val measuring by MimoMeter.measuring.collectAsStateWithLifecycle()
     // A new state comes with every cell refresh, so the age is checked again then.
     val reading = readings.firstOrNull { it.isFor(carrier, System.currentTimeMillis()) }
-    return listOf(
-        "MIMO" to (reading?.mimoLabel ?: tr("mierzę…", "measuring…").takeIf { measuring && carrier.isPrimary }),
-        tr("Modulacja", "Modulation") to reading?.modulationLabel,
-    )
+    // Both rows stay in place between measurements, so the figures around them do not jump.
+    if (reading == null && !(carrier.isPrimary && mimoWatched.value)) return emptyList()
+    val missing = if (measuring) tr("mierzę…", "measuring…") else "—"
+    return listOf("MIMO" to (reading?.mimoLabel ?: missing), tr("Modulacja", "Modulation") to (reading?.modulationLabel ?: missing))
 }

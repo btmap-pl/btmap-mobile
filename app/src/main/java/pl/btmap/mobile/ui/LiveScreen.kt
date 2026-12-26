@@ -432,6 +432,7 @@ private fun NoMeasurement(carrier: Carrier) {
 
 // ---- Identity ------------------------------------------------------------------------------
 
+/** Everything that names the cell; [more] (MIMO, modulation) stands right after the PCI. */
 @Composable
 private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null, more: List<Pair<String, String?>> = emptyList()) {
     val id = cell.identity
@@ -443,18 +444,19 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
         changed.pci?.let { put(physicalLabel(id.rat), it) }
         changed.channel?.let { put(channelLabel(id.rat), it) }
     }
-    val rows = listOfNotNull(
+    val rows = listOf(
         // GSM has no node: its CI is the next row, so the node row would only repeat it.
         (if (id.rat == Rat.NR) "gNB:CID" else if (id.rat == Rat.LTE) "eNB:CID" else "RNC:CID") to id.nodeLabel?.takeIf { id.nodeId != null },
         (if (id.rat == Rat.NR) "NCI" else "CI") to id.cid?.toString(),
         areaLabel to id.areaCode?.toString(),
         physicalLabel(id.rat) to id.physicalId?.toString(),
+    ).plus(more).plus(listOf(
         channelLabel(id.rat) to id.channel?.toString(),
         "DL" to id.band?.downlinkMhz?.let { "%.1f MHz".format(it) },
         "UL" to id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
         tr("Pasmo", "Band") to id.band?.let { if (it.label in it.shortName) it.shortName else "${it.shortName} · ${it.label}" },
         "BW" to (bandwidth ?: id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) })?.let { "$it MHz" },
-    ).plus(more).filter { it.second != null }
+    )).filter { it.second != null }
     // Label above its value, the value on one line: long values (a 9-digit CI, "2660.0 MHz") never
     // wrap under the next label, whatever the phone's font size.
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
