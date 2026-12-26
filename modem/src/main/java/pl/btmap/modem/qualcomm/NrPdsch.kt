@@ -1,4 +1,4 @@
-package pl.btmap.core.diag
+package pl.btmap.modem.qualcomm
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

@@ -1,4 +1,4 @@
-package pl.btmap.core.diag
+package pl.btmap.modem.qualcomm
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

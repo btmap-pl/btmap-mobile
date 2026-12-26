@@ -82,7 +82,7 @@ object DiagSocket {
     fun capture(seconds: Int, out: java.io.OutputStream, onSecond: (Int) -> Unit = {}): CaptureSummary {
         val tool = TOOLS.firstOrNull { RootShell.exec("sh", "-c", "[ -x $it ] && echo yes").second.contains("yes") }
             ?: return CaptureSummary(0, 0, 0, emptyMap(), 0, null, emptyList(), "brak diag_socket_log")
-        val decoder = pl.btmap.core.diag.Hdlc.Decoder()
+        val decoder = pl.btmap.modem.qualcomm.Hdlc.Decoder()
         val perCode = HashMap<Int, Int>()
         val steps = mutableListOf<String>()
         var frames = 0
@@ -112,13 +112,13 @@ object DiagSocket {
                                 bytes += n
                                 decoder.feed(buf, n) { f ->
                                     frames++
-                                    val code = pl.btmap.core.diag.DiagCommands.logCode(f)
+                                    val code = pl.btmap.modem.qualcomm.DiagCommands.logCode(f)
                                     when {
                                         code != null -> perCode[code] = (perCode[code] ?: 0) + 1
-                                        (f[0].toInt() and 0xFF) == pl.btmap.core.diag.DiagCommands.EVENT_REPORT && f.size > 2 -> events++
+                                        (f[0].toInt() and 0xFF) == pl.btmap.modem.qualcomm.DiagCommands.EVENT_REPORT && f.size > 2 -> events++
                                         else -> {
-                                            pl.btmap.core.diag.DiagCommands.parseIdRanges(f)?.let { ranges = it }
-                                            if (replies.size < 40) replies += pl.btmap.core.diag.DiagCommands.describe(f)
+                                            pl.btmap.modem.qualcomm.DiagCommands.parseIdRanges(f)?.let { ranges = it }
+                                            if (replies.size < 40) replies += pl.btmap.modem.qualcomm.DiagCommands.describe(f)
                                         }
                                     }
                                 }
@@ -129,7 +129,7 @@ object DiagSocket {
                     }
                     fun step(name: String, cmd: ByteArray, wait: Long) {
                         replies.clear()
-                        output.write(pl.btmap.core.diag.Hdlc.encode(cmd)); output.flush()
+                        output.write(pl.btmap.modem.qualcomm.Hdlc.encode(cmd)); output.flush()
                         val before = perCode.values.sum() to events
                         pump(wait)
                         val logs = perCode.values.sum() - before.first
@@ -137,25 +137,25 @@ object DiagSocket {
                         steps += "$name → ${replies.joinToString("; ").ifEmpty { "(brak odpowiedzi)" }}" +
                             (if (logs > 0) " · logów $logs" else "") + (if (ev > 0) " · zdarzeń $ev" else "")
                     }
-                    val equip = pl.btmap.core.diag.DiagCommands.EQUIP_LTE_NR
-                    val codes = pl.btmap.core.diag.DiagLogCodes.NAMES.keys
+                    val equip = pl.btmap.modem.qualcomm.DiagCommands.EQUIP_LTE_NR
+                    val codes = pl.btmap.modem.qualcomm.DiagLogCodes.NAMES.keys
                     try {
-                        step("ID ranges", pl.btmap.core.diag.DiagCommands.retrieveIdRanges, 2_500)
+                        step("ID ranges", pl.btmap.modem.qualcomm.DiagCommands.retrieveIdRanges, 2_500)
                         val last = ranges?.getOrNull(equip)?.takeIf { it > 0 } ?: 0x9FF
-                        step("maska A (items=0x%X)".format(last), pl.btmap.core.diag.DiagCommands.setMaskBits(equip, last, codes), 2_500)
-                        step("odczyt maski", pl.btmap.core.diag.DiagCommands.getMask(equip), 1_500)
+                        step("maska A (items=0x%X)".format(last), pl.btmap.modem.qualcomm.DiagCommands.setMaskBits(equip, last, codes), 2_500)
+                        step("odczyt maski", pl.btmap.modem.qualcomm.DiagCommands.getMask(equip), 1_500)
                         if (perCode.isEmpty()) {
-                            step("maska B (items=0x%X)".format(last + 1), pl.btmap.core.diag.DiagCommands.setMaskBits(equip, last + 1, codes), 2_500)
+                            step("maska B (items=0x%X)".format(last + 1), pl.btmap.modem.qualcomm.DiagCommands.setMaskBits(equip, last + 1, codes), 2_500)
                         }
-                        step("zdarzenia wł.", pl.btmap.core.diag.DiagCommands.eventReport(true), 2_000)
+                        step("zdarzenia wł.", pl.btmap.modem.qualcomm.DiagCommands.eventReport(true), 2_000)
                         val left = seconds * 1_000L - (System.currentTimeMillis() - started)
                         // The rest of the time: just listen (the request reads the mask back once more).
-                        if (left > 0) step("nagrywanie + odczyt maski", pl.btmap.core.diag.DiagCommands.getMask(equip), left)
+                        if (left > 0) step("nagrywanie + odczyt maski", pl.btmap.modem.qualcomm.DiagCommands.getMask(equip), left)
                     } finally {
                         // Logging and events off again, whatever happened.
                         runCatching {
-                            step("zdarzenia wył.", pl.btmap.core.diag.DiagCommands.eventReport(false), 800)
-                            step("logi wył.", pl.btmap.core.diag.DiagCommands.disableAll, 1_200)
+                            step("zdarzenia wył.", pl.btmap.modem.qualcomm.DiagCommands.eventReport(false), 800)
+                            step("logi wył.", pl.btmap.modem.qualcomm.DiagCommands.disableAll, 1_200)
                         }
                     }
                 }
@@ -165,7 +165,7 @@ object DiagSocket {
         } finally {
             RootShell.exec("sh", "-c", "$tool -k >/dev/null 2>&1; pkill -f diag_socket_log; rm -f $LOG")
         }
-        return CaptureSummary(bytes, frames, decoder.badFrames, perCode, events, ranges?.getOrNull(pl.btmap.core.diag.DiagCommands.EQUIP_LTE_NR), steps, error)
+        return CaptureSummary(bytes, frames, decoder.badFrames, perCode, events, ranges?.getOrNull(pl.btmap.modem.qualcomm.DiagCommands.EQUIP_LTE_NR), steps, error)
     }
 
     /** Collects whatever arrives within [millis]. */

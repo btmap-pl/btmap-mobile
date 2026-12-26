@@ -18,6 +18,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
   "display over other apps"). Off by default: Settings → Notification.
 - **MCS, CQI and the uplink of each band.** MCS comes with MIMO and modulation. For an aggregated
   band the app now says when the phone only receives on it.
+- **More from the modem on MediaTek phones without root.** The same measurement now also gives the
+  share of blocks received damaged, the modulation of the uplink, the SINR of neighbours, and LTE
+  neighbours that Android does not list, for both SIMs. When another app is already recording the
+  modem, BTMap reads the end of that recording and leaves it running.
 - **Tap a route to see what the phone had there.** A point of the route on the map opens a card with
   the network, band, RSRP, RSRQ and SINR, the cell (eNB, PCI, channel) and its station, linked by a
   dashed line. A strip in the signal colours moves along the whole route; with two SIMs, both can be

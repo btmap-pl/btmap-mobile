@@ -133,12 +133,14 @@ class BtmapCore(
     context: Context,
     apiBaseUrl: String,
     refreshIntervalMs: Long = PowerMode.LIVE.cellRefreshMs,
+    /** Cells of a SIM slot read from the modem's log a moment ago (see the `modem` module). */
+    modemCells: (Int) -> List<Cell> = { emptyList() },
 ) {
     val dictionary = CellDictionary(File(context.filesDir, "cell-dictionary.json"))
     /** Carrier configuration straight from the modem (needs the DUMP permission granted over adb). */
     val physicalChannels = PhysicalChannelReader(context)
     @Volatile private var latestChannels: Map<Int, List<PhysicalChannel>>? = null
-    val monitor = CellMonitor(context, refreshIntervalMs, dictionary) { latestChannels }
+    val monitor = CellMonitor(context, refreshIntervalMs, dictionary, modemCells) { latestChannels }
     val location = LocationTracker(context)
     val api = BtmapApi(apiBaseUrl)
 

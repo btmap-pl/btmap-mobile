@@ -8,7 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import pl.btmap.core.diag.DiagLogCodes
+import pl.btmap.modem.qualcomm.DiagLogCodes
 import pl.btmap.mobile.BuildConfig
 import java.text.SimpleDateFormat
 import java.util.Date

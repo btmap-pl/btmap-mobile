@@ -1,44 +1,77 @@
-package pl.btmap.core.diag
+package pl.btmap.modem.mediatek
 
 import java.io.DataInputStream
-import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 
 /**
  * Unpacks a MediaTek modem recording (`.muxz`), as made by the phone's own DebugLoggerUI: a header,
- * then blocks of up to 64 KB, each `unpacked size (3 bytes) · packed size (3 bytes) · Snappy data`.
+ * then blocks of up to 256 KB, each `unpacked size (3 bytes) · packed size (3 bytes) · Snappy data`.
+ * Every few megabytes there is a 32-byte mark between two blocks.
  */
-object MtkModemLog {
+object MtkLogFile {
 
     private val MAGIC = byteArrayOf('M'.code.toByte(), 'U'.code.toByte(), 'Z'.code.toByte(), 0x1A)
     private const val MAX_HEADER = 4096
     private const val MAX_BLOCK = 1 shl 20
+    /** Both sizes in front of a block. */
+    private const val HEAD = 6
 
     /** Reads the recording to its end and hands every unpacked block to [sink]; returns their number. */
     fun read(input: InputStream, sink: (ByteArray) -> Unit): Int {
         val data = DataInputStream(input.buffered(1 shl 17))
         skipHeader(data)
+        return readPart(data, sink)
+    }
+
+    /**
+     * Reads a piece of a recording, which may start and end in the middle of a block. Whatever is not
+     * a block is skipped byte by byte until one starts that unpacks to the size it announces.
+     */
+    fun readPart(input: InputStream, sink: (ByteArray) -> Unit): Int {
+        var buffer = ByteArray(1 shl 19)
+        var at = 0
+        var end = 0
         var blocks = 0
-        val head = ByteArray(6)
-        while (true) {
-            val first = data.read()
-            if (first < 0) return blocks
-            head[0] = first.toByte()
-            // A recording cut off in the middle of a block is still good up to there.
-            try {
-                data.readFully(head, 1, 5)
-                val size = u24(head, 0)
-                val packed = u24(head, 3)
-                if (size !in 1..MAX_BLOCK || packed !in 1..MAX_BLOCK * 2) throw IOException("not a block")
-                val body = ByteArray(packed)
-                data.readFully(body)
-                sink(snappy(body, size))
+
+        /** Makes [count] bytes from [at] on available; false when the input has fewer. */
+        fun need(count: Int): Boolean {
+            if (end - at >= count) return true
+            if (at + count > buffer.size) {
+                val target = if (count > buffer.size) ByteArray(maxOf(count, buffer.size * 2)) else buffer
+                System.arraycopy(buffer, at, target, 0, end - at)
+                buffer = target
+                end -= at
+                at = 0
+            }
+            while (end - at < count) {
+                val n = input.read(buffer, end, buffer.size - end)
+                if (n < 0) return false
+                end += n
+            }
+            return true
+        }
+
+        while (need(HEAD + 1)) {
+            val size = u24(buffer, at)
+            val packed = u24(buffer, at + 3)
+            // Snappy never makes a block longer than this, and repeats the size at its start.
+            val plausible = size in 1..MAX_BLOCK && packed in 1..size + size / 6 + 32 &&
+                buffer[at + HEAD] == (if (size < 0x80) size else size and 0x7F or 0x80).toByte()
+            val block = if (!plausible || !need(HEAD + packed)) null else try {
+                snappy(buffer.copyOfRange(at + HEAD, at + HEAD + packed), size)
+            } catch (e: IOException) {
+                null
+            }
+            if (block == null) {
+                at++
+            } else {
+                at += HEAD + packed
                 blocks++
-            } catch (e: EOFException) {
-                return blocks
+                sink(block)
             }
         }
+        return blocks
     }
 
     /** The header starts and ends with the magic; its fields in between are not needed. */

@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "btmap-mobile"
-include(":core", ":app")
+include(":core", ":modem", ":app")

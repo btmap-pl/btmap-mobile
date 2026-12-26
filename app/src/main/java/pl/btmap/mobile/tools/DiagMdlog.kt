@@ -1,9 +1,9 @@
 package pl.btmap.mobile.tools
 
 import android.content.Context
-import pl.btmap.core.diag.DiagCommands
-import pl.btmap.core.diag.DiagLogCodes
-import pl.btmap.core.diag.Hdlc
+import pl.btmap.modem.qualcomm.DiagCommands
+import pl.btmap.modem.qualcomm.DiagLogCodes
+import pl.btmap.modem.qualcomm.Hdlc
 import java.io.File
 
 /**

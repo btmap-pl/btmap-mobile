@@ -655,7 +655,7 @@ private fun BothSims(sims: List<SimState>, state: LiveState, settings: Settings,
     // The same figures in both columns, MIMO and modulation with the cell they belong to.
     val columns = sims.map { sim ->
         val cell = sim.primary ?: return@map emptyList()
-        val radio = mimoRows(sim, state.carriersOf(sim).firstOrNull { it.isPrimary })
+        val radio = mimoRows(sim, state.carriersOf(sim).firstOrNull { it.isPrimary }).take(2)
         measuresOf(cell) + listOfNotNull(
             cell.identity.nodeId?.let { Measure(nodeLabel(cell.rat), "$it", "") }, cell.identity.physicalId?.let { Measure(physicalLabel(cell.rat), "$it", "") },
         ) + radio.map { (label, value) -> Measure(label, value ?: "—", "") }

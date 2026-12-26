@@ -24,7 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import pl.btmap.core.diag.DownlinkStats
+import pl.btmap.modem.qualcomm.DownlinkStats
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.tools.DiagLive
 import pl.btmap.mobile.ui.theme.Btmap

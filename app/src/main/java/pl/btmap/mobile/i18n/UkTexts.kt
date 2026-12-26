@@ -659,4 +659,6 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Download from the modem" to "Завантаження з модема",
     "Mb/s, MCS and BLER on the Live screen" to "Мбіт/с, MCS і BLER на екрані Live",
     "not used" to "не використовує",
+    "Reception errors" to "Помилки прийому",
+    "Uplink mod." to "Мод. відправлення",
 )

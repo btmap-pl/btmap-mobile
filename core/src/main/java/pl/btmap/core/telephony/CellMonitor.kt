@@ -58,6 +58,8 @@ class CellMonitor(
     context: Context,
     refreshIntervalMs: Long = 2_000,
     val dictionary: CellDictionary = CellDictionary(),
+    /** Cells of a SIM slot read from the modem's log a moment ago; none on most phones. */
+    private val modemCells: (Int) -> List<Cell> = { emptyList() },
     /** Latest carrier configuration from the modem per SIM slot, when readable. */
     private val physicalChannels: () -> Map<Int, List<PhysicalChannel>>? = { null },
 ) {
@@ -211,6 +213,7 @@ class CellMonitor(
                 ?: id.bandwidthKhz
             cell.copy(identity = id.copy(bandwidthKhz = bw))
         }
+            .let { ModemCells.merge(it, modemCells(sub.simSlotIndex)) }
         parsed.filter(Cell::isServing).forEach {
             dictionary.learn(plmn, it, trustedBandwidth = it.role == CellRole.PRIMARY && bandwidths.isNotEmpty())
         }

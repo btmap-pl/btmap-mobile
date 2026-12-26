@@ -781,7 +781,7 @@ private fun RateLimitCountdown(until: Long) {
 @Composable
 private fun SectionLabel(text: String, index: Int) {
     if (Btmap.colors.nova) {
-        Text(text, Modifier.padding(start = 14.dp, top = 8.dp).enterAnimation(index), style = pl.btmap.mobile.ui.nova.text(17.0), color = Btmap.colors.text)
+        Text(text, Modifier.padding(start = 14.dp, top = 8.dp).enterAnimation(index), style = pl.btmap.mobile.ui.nova.text(17.0))
         return
     }
     Text(
@@ -1763,7 +1763,7 @@ private fun MimoToggle(settings: Settings, onChange: ((Settings) -> Settings) ->
 @Composable
 private fun mimoHint(settings: Settings): String {
     val context = LocalContext.current
-    val mediatek = remember { pl.btmap.mobile.tools.MimoMeter.isSupported(context) }
+    val mediatek = remember { pl.btmap.mobile.tools.ModemMeter.isSupported(context) }
     val source = mimoSource(settings.shizukuEnabled)
     return when {
         source == MimoSource.MEDIATEK -> tr(
@@ -2237,7 +2237,7 @@ private fun ModemLivePage(settings: Settings, onChange: ((Settings) -> Settings)
 /** Downlink figures of one radio (LTE or 5G NR): MCS, BLER, RBs, MIMO rank, retransmissions, modulation. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ModemStats(stats: pl.btmap.core.diag.DownlinkStats?, empty: String) {
+private fun ModemStats(stats: pl.btmap.modem.qualcomm.DownlinkStats?, empty: String) {
     val colors = Btmap.colors
     if (stats == null) {
         Hint(empty)

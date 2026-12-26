@@ -101,7 +101,7 @@ adb shell pm grant pl.btmap.mobile android.permission.DUMP
 Requires JDK 17 and the Android SDK (compile SDK 35).
 
 ```bash
-./gradlew :core:testDebugUnitTest :app:assembleDebug
+./gradlew :core:testDebugUnitTest :modem:testDebugUnitTest :app:assembleDebug
 ```
 
 ```bash
@@ -147,6 +147,10 @@ Without these properties the release build is left unsigned.
   - `coverage/`: recording coverage measurements on the grid.
   - `api/`: BTMap web API client.
   - `BtmapCore`: the live state, power modes, cell log and change history.
+- `modem/`: Android library that reads the modem's own log, with no UI and no access to the phone.
+  - `mediatek/`: recordings of MediaTek's modem logger: unpacking, records, the radio link and cells.
+  - `qualcomm/`: the Qualcomm DIAG protocol and its LTE and 5G downlink records.
+  - `LinkReading`, `ModemCell`: what the app gets, the same for both makers.
 - `app/`: the application (Jetpack Compose).
   - `ui/`: Live, Map, Log and Settings screens.
   - `service/`: foreground monitoring service and notification.

@@ -14,6 +14,7 @@ import pl.btmap.core.stations.StationSource
 import kotlinx.coroutines.flow.combine
 import pl.btmap.mobile.settings.SettingsStore
 import pl.btmap.mobile.tools.BandStore
+import pl.btmap.mobile.tools.ModemMeter
 import pl.btmap.mobile.tools.NetworkControl
 import pl.btmap.mobile.tools.ShizukuBridge
 import pl.btmap.mobile.work.CoverageUploadWorker
@@ -45,7 +46,7 @@ class BtmapApp : Application() {
     val bands: BandStore by lazy { BandStore(this, core, scope) }
     val network: NetworkControl by lazy { NetworkControl(this, shizuku, core) }
     val core: BtmapCore by lazy {
-        BtmapCore(this, settings.settings.value.apiBaseUrl).also(::applySettings)
+        BtmapCore(this, settings.settings.value.apiBaseUrl, modemCells = ModemMeter::cellsOf).also(::applySettings)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
