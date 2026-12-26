@@ -86,7 +86,7 @@ import pl.btmap.mobile.i18n.translateMessage
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding: PaddingValues, showNeighbours: Boolean = true, showModem: Boolean = false, showMimo: Boolean = false, onOpenModem: () -> Unit = {}) {
+fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding: PaddingValues, showNeighbours: Boolean = true, showModem: Boolean = false, onOpenModem: () -> Unit = {}) {
     val sims = state.snapshot.sims
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -107,12 +107,6 @@ fun LiveScreen(state: LiveState, stationUrl: (Station) -> String, contentPadding
         // Modem figures (root): what the data SIM's downlink is doing right now.
         if (showModem && sims.isNotEmpty()) {
             item(key = "modem") { ModemCard(Modifier.animateItemPlacement().enterAnimation(sims.size + 1), onClick = onOpenModem) }
-        }
-        // MediaTek: MIMO layers, measured on request.
-        if (showMimo && sims.isNotEmpty()) {
-            item(key = "mimo") {
-                MimoCard(Modifier.animateItemPlacement().enterAnimation(sims.size + 1))
-            }
         }
     }
 }
@@ -222,7 +216,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                     MetricsRow(cell)
                 }
                 Spacer(Modifier.height(18.dp))
-                IdentityGrid(cell, carrier?.bandwidthLabel, state)
+                IdentityGrid(cell, carrier?.bandwidthLabel, state, mimoRows(sim, carrier))
                 StationBlock(cell, state, stationUrl, sim)
             }
         }
@@ -439,7 +433,7 @@ private fun NoMeasurement(carrier: Carrier) {
 // ---- Identity ------------------------------------------------------------------------------
 
 @Composable
-private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null) {
+private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null, more: List<Pair<String, String?>> = emptyList()) {
     val id = cell.identity
     // Where the network now reports something else than the station database: the database value struck through.
     val changed = DbChanges.of(id, state?.dbCellOf(id))
@@ -460,7 +454,7 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
         "UL" to id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
         tr("Pasmo", "Band") to id.band?.let { if (it.label in it.shortName) it.shortName else "${it.shortName} · ${it.label}" },
         "BW" to (bandwidth ?: id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) })?.let { "$it MHz" },
-    ).filter { it.second != null }
+    ).plus(more).filter { it.second != null }
     // Label above its value, the value on one line: long values (a 9-digit CI, "2660.0 MHz") never
     // wrap under the next label, whatever the phone's font size.
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

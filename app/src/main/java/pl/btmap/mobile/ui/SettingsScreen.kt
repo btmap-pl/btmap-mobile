@@ -1671,6 +1671,28 @@ private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings
     ToggleRow(tr("Sąsiednie komórki", "Neighbour cells"), tr("Lista mierzonych komórek pod kartą operatora", "List of measured cells under the operator card"), settings.showNeighbours) { on ->
         onChange { it.copy(showNeighbours = on) }
     }
+    MimoToggle(settings, onChange)
+}
+
+/** The phone measures on its own; this only says whether, and what it needs. */
+@Composable
+private fun MimoToggle(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val context = LocalContext.current
+    val mediatek = remember { pl.btmap.mobile.tools.MimoMeter.isSupported(context) }
+    val source = mimoSource(settings.shizukuEnabled)
+    ToggleRow(
+        tr("MIMO i modulacja", "MIMO and modulation"),
+        when {
+            source == MimoSource.MEDIATEK -> tr(
+                "Przy paśmie karty z danymi. Telefon mierzy sam, gdy otwarty jest ekran Live: co minutę i po zmianie pasma. Do 1 MB danych na pomiar.",
+                "With the band of the data SIM. The phone measures by itself while the Live screen is open: every minute and when the band changes. Up to 1 MB of data each time.",
+            )
+            source == MimoSource.QUALCOMM -> tr("Przy paśmie karty z danymi, prosto z modemu", "With the band of the data SIM, straight from the modem")
+            mediatek -> tr("Przy paśmie karty z danymi. Włącz Shizuku w Narzędziach, żeby telefon mógł mierzyć.", "With the band of the data SIM. Turn on Shizuku in Tools so the phone can measure.")
+            else -> tr("Ten telefon podaje je tylko z rootem", "This phone gives them only with root")
+        },
+        settings.showMimo,
+    ) { on -> onChange { it.copy(showMimo = on) } }
 }
 
 /** Status of modem carrier access (DUMP) with the one-time adb command to enable it. */

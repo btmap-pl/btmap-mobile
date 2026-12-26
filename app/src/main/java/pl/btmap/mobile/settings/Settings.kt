@@ -29,6 +29,8 @@ data class Settings(
     val notificationOtherSim: Boolean = true,
     /** Show neighbour cells on the Live screen. */
     val showNeighbours: Boolean = true,
+    /** Measure MIMO and modulation while the Live screen is open and show them with the band. */
+    val showMimo: Boolean = true,
     /** Station database used for lookups. */
     val database: StationSource = StationSource.BTSEARCH,
     /** BTSearch: operators (MNC) to keep. */
@@ -112,6 +114,7 @@ class SettingsStore(context: Context) {
             notificationStation = prefs.getBoolean("notificationStation", d.notificationStation),
             notificationOtherSim = prefs.getBoolean("notificationOtherSim", d.notificationOtherSim),
             showNeighbours = prefs.getBoolean("showNeighbours", d.showNeighbours),
+            showMimo = prefs.getBoolean("showMimo", d.showMimo),
             database = runCatching { StationSource.valueOf(prefs.getString("database", null)!!) }.getOrDefault(d.database),
             // Operators no longer offered (Nordisk, PKP PLK, PGE Systemy) are dropped from old settings.
             btsearchMncs = prefs.getStringSet("btsearchMncs", null)?.mapNotNull(String::toIntOrNull)
@@ -143,6 +146,7 @@ class SettingsStore(context: Context) {
             .putBoolean("notificationStation", s.notificationStation)
             .putBoolean("notificationOtherSim", s.notificationOtherSim)
             .putBoolean("showNeighbours", s.showNeighbours)
+            .putBoolean("showMimo", s.showMimo)
             .putString("database", s.database.name)
             .putStringSet("btsearchMncs", s.btsearchMncs.map(Int::toString).toSet())
             .putInt("dbRefreshDays", s.dbRefreshDays)

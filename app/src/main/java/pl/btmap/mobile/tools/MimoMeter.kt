@@ -5,34 +5,43 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.TrafficStats
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import pl.btmap.core.diag.MimoCarrier
+import pl.btmap.core.diag.MimoReading
 import pl.btmap.core.diag.MtkMimo
 import pl.btmap.core.diag.MtkModemLog
-import pl.btmap.core.model.Band
 import pl.btmap.core.model.Carrier
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Measures MIMO on phones with a MediaTek modem, without root: asks the phone's own DebugLoggerUI
- * (the logger opened from MediaTek's service menu) for a few seconds of modem recording, reads the
- * layers out of it ([MtkMimo]) and deletes it. Shizuku's shell identity holds the permission that
- * app asks of its callers, and may read the folder it records to.
+ * MIMO layers and modulation of each band the data SIM uses, on phones with a MediaTek modem and
+ * without root. While the Live screen is open it asks the phone's own DebugLoggerUI (the logger opened
+ * from MediaTek's service menu) every now and then for two seconds of modem recording, reads the values
+ * out of it ([MtkMimo]) and deletes it. Shizuku's shell identity holds the permission that app asks of
+ * its callers, and may read the folder it records to.
  *
- * The network uses MIMO only while data flows, so a small download over mobile data runs meanwhile.
+ * There is no permanent recording: the modem writes about 10 MB a second. A new measurement comes when
+ * the bands or cells change, otherwise once a minute. The network uses MIMO only while data flows, so
+ * a small download over mobile data runs meanwhile, unless the phone is receiving something anyway.
  */
 object MimoMeter {
 
@@ -45,40 +54,66 @@ object MimoMeter {
         NO_DATA,
     }
 
-    enum class Step { STARTING, RECORDING, READING }
+    private val _readings = MutableStateFlow<List<MimoReading>>(emptyList())
+    /** Latest reading per band; [MimoReading.isFor] tells whether it still holds for a carrier. */
+    val readings: StateFlow<List<MimoReading>> = _readings.asStateFlow()
 
-    sealed interface State {
-        data object Idle : State
-        data class Running(val step: Step) : State
-        /** The measured carriers, each with its band when that is certain. */
-        data class Done(val carriers: List<Pair<MimoCarrier, Band?>>, val at: Long) : State
-        data class Failed(val reason: Failure) : State
-    }
+    private val _measuring = MutableStateFlow(false)
+    val measuring: StateFlow<Boolean> = _measuring.asStateFlow()
 
-    private val _state = MutableStateFlow<State>(State.Idle)
-    val state: StateFlow<State> = _state.asStateFlow()
+    private val _failure = MutableStateFlow<Failure?>(null)
+    /** Why the last measurement gave nothing; null when it worked or none has finished. */
+    val failure: StateFlow<Failure?> = _failure.asStateFlow()
+
+    /** One at a time, also when the screen is left and opened again meanwhile. */
+    private val lock = Mutex()
 
     /** Needs the package named in the manifest's `<queries>` (Android 11+). */
     fun isSupported(context: Context): Boolean =
         runCatching { context.packageManager.getPackageInfo(LOGGER, 0) }.isSuccess
 
-    /** [carriers] gives the data SIM's carriers of the moment, to name the bands. */
-    suspend fun measure(context: Context, shizuku: ShizukuBridge, carriers: () -> List<Carrier>) {
-        if (_state.value is State.Running) return
-        _state.value = State.Running(Step.STARTING)
-        _state.value = try {
-            withContext(Dispatchers.IO) { run(context.applicationContext, shizuku, carriers) }
-        } catch (e: CancellationException) {
-            _state.value = State.Idle
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "measurement failed", e)
-            State.Failed(Failure.NO_RECORDING)
+    /** A reading from another source (Qualcomm's modem log). */
+    fun publish(readings: List<MimoReading>) {
+        if (readings.isNotEmpty()) _readings.update { MimoReading.merge(it, readings, System.currentTimeMillis()) }
+    }
+
+    /** Measures again and again until cancelled. [carriers] gives the data SIM's carriers of the moment. */
+    suspend fun keepMeasuring(context: Context, shizuku: ShizukuBridge, carriers: () -> List<Carrier>) {
+        var measured: Set<Any>? = null
+        var next = 0L
+        var missing = 0
+        while (currentCoroutineContext().isActive) {
+            val now = SystemClock.elapsedRealtime()
+            val cells = carriers().mapTo(HashSet<Any>()) { Triple(it.rat, it.band?.number, it.physicalId) }
+            val changed = cells != measured && missing == 0
+            if (cells.isNotEmpty() && now >= (if (changed) next - PERIOD_MS + AFTER_CHANGE_MS else next)) {
+                val failure = lock.withLock { measureOnce(context.applicationContext, shizuku, carriers) }
+                _failure.value = failure
+                // A logger that does not answer is not asked every minute.
+                missing = if (failure == Failure.NO_RECORDING || failure == Failure.LOGGER_BUSY) missing + 1 else 0
+                measured = cells
+                next = SystemClock.elapsedRealtime() + PERIOD_MS * (if (missing > 2) 5 else 1)
+            }
+            delay(1_000)
         }
     }
 
-    private suspend fun run(context: Context, shizuku: ShizukuBridge, current: () -> List<Carrier>): State = coroutineScope {
-        val process = shizuku.stream("sh", "-c", RECORD) ?: return@coroutineScope State.Failed(Failure.NO_RECORDING)
+    private suspend fun measureOnce(context: Context, shizuku: ShizukuBridge, carriers: () -> List<Carrier>): Failure? {
+        _measuring.value = true
+        return try {
+            withContext(Dispatchers.IO) { record(context, shizuku, carriers) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "measurement failed", e)
+            Failure.NO_RECORDING
+        } finally {
+            _measuring.value = false
+        }
+    }
+
+    private suspend fun record(context: Context, shizuku: ShizukuBridge, current: () -> List<Carrier>): Failure? = coroutineScope {
+        val process = shizuku.stream("sh", "-c", RECORD) ?: return@coroutineScope Failure.NO_RECORDING
         val files = ArrayList<String>()
         var folder: String? = null
         var busy = false
@@ -90,7 +125,6 @@ object MimoMeter {
                     line.startsWith("REC ") -> {
                         folder = line.removePrefix("REC ")
                         before = current()
-                        _state.value = State.Running(Step.RECORDING)
                         launch {
                             // Without the download there is only less to measure.
                             try { makeTraffic(context) } catch (e: SecurityException) { Log.w(TAG, "no test download", e) }
@@ -99,10 +133,9 @@ object MimoMeter {
                     line.startsWith("FILE ") -> files += line.removePrefix("FILE ")
                 }
             }
-            if (busy) return@coroutineScope State.Failed(Failure.LOGGER_BUSY)
-            if (files.isEmpty()) return@coroutineScope State.Failed(Failure.NO_RECORDING)
+            if (busy) return@coroutineScope Failure.LOGGER_BUSY
+            if (files.isEmpty()) return@coroutineScope Failure.NO_RECORDING
             val after = current()
-            _state.value = State.Running(Step.READING)
             val mimo = MtkMimo()
             for (file in files) {
                 val cat = shizuku.stream("cat", file) ?: continue
@@ -112,34 +145,42 @@ object MimoMeter {
                     cat.destroy()
                 }
             }
-            val carriers = mimo.carriers()
-            Log.i(TAG, "records ${mimo.records}, rejected ${mimo.rejected}, carriers $carriers")
-            if (carriers.isEmpty()) State.Failed(Failure.NO_DATA) else State.Done(carriers.map { it to it.bandIn(before, after) }, System.currentTimeMillis())
+            val measured = mimo.carriers()
+            Log.i(TAG, "records ${mimo.records}, rejected ${mimo.rejected}, carriers $measured")
+            val now = System.currentTimeMillis()
+            publish(measured.mapNotNull { MimoReading.of(it, before, after, now) })
+            if (measured.isEmpty()) Failure.NO_DATA else null
         } finally {
             process.destroy()
             folder?.let { shizuku.exec("sh", "-c", "$SEND clear_logs_$it >/dev/null 2>&1") }
         }
     }
 
-    /** Up to [STREAMS] × [STREAM_BYTES] over mobile data, thrown away, for as long as the recording runs. */
-    private suspend fun makeTraffic(context: Context) = withMobileNetwork(context) { network ->
-        val until = System.currentTimeMillis() + RECORD_SECONDS * 1_000
-        repeat(STREAMS) {
-            launch(Dispatchers.IO) {
-                runCatching {
-                    val conn = network.openConnection(URL("https://speed.cloudflare.com/__down?bytes=$STREAM_BYTES")) as HttpURLConnection
-                    conn.connectTimeout = 3_000
-                    conn.readTimeout = 3_000
-                    try {
-                        val buffer = ByteArray(1 shl 16)
-                        conn.inputStream.use { input ->
-                            while (isActive && System.currentTimeMillis() < until && input.read(buffer) >= 0) Unit
-                        }
-                    } finally {
-                        conn.disconnect()
+    /**
+     * Up to [DOWNLOAD_BYTES] over mobile data, thrown away. Not when the phone receives enough anyway,
+     * and never in roaming.
+     */
+    private suspend fun makeTraffic(context: Context) {
+        val at = TrafficStats.getMobileRxBytes()
+        delay(250)
+        if (TrafficStats.getMobileRxBytes() - at > ENOUGH_BYTES) return
+        withMobileNetwork(context) { network ->
+            val cm = context.getSystemService(ConnectivityManager::class.java)
+            if (cm?.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) != true) return@withMobileNetwork
+            val until = SystemClock.elapsedRealtime() + RECORD_SECONDS * 1_000
+            runCatching {
+                val conn = network.openConnection(URL("https://speed.cloudflare.com/__down?bytes=$DOWNLOAD_BYTES")) as HttpURLConnection
+                conn.connectTimeout = 2_000
+                conn.readTimeout = 2_000
+                try {
+                    val buffer = ByteArray(1 shl 16)
+                    conn.inputStream.use { input ->
+                        while (isActive && SystemClock.elapsedRealtime() < until && input.read(buffer) >= 0) Unit
                     }
-                }.onFailure { Log.i(TAG, "test download: ${it.message}") }
-            }
+                } finally {
+                    conn.disconnect()
+                }
+            }.onFailure { Log.i(TAG, "test download: ${it.message}") }
         }
     }
 
@@ -170,9 +211,13 @@ object MimoMeter {
 
     private const val TAG = "MimoMeter"
     private const val LOGGER = "com.debug.loggerui"
-    private const val RECORD_SECONDS = 4
-    private const val STREAMS = 3
-    private const val STREAM_BYTES = 4_000_000
+    private const val RECORD_SECONDS = 2
+    private const val DOWNLOAD_BYTES = 1_000_000
+    /** Received in a quarter of a second: enough data blocks come without a download. */
+    private const val ENOUGH_BYTES = 100_000
+    private const val PERIOD_MS = 60_000L
+    /** Shortest time between measurements when the bands or cells change. */
+    private const val AFTER_CHANGE_MS = 10_000L
 
     /** The logger's own interface for commands from a computer; target 2 is the modem log. */
     private const val SEND = "am broadcast -a $LOGGER.ADB_CMD -n $LOGGER/.framework.LogReceiver --ei cmd_target 2 -e cmd_name"

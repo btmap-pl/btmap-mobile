@@ -11,10 +11,12 @@ All notable changes to BTMap Mobile are documented here. The format follows
   the network, band, RSRP, RSRQ and SINR, the cell (eNB, PCI, channel) and its station, linked by a
   dashed line. A strip in the signal colours moves along the whole route; with two SIMs, both can be
   viewed. RSRQ, SINR and the network are in routes recorded since beta.22.
-- **MIMO on MediaTek phones without root.** With Shizuku connected, a card on the Live screen measures
-  how many MIMO layers each LTE carrier and 5G used, with the modulation. It takes about 10 seconds:
-  the phone's own modem logger records while up to 12 MB are downloaded over mobile data, the app reads
-  the layers from the recording and deletes it. Shown on phones that have MediaTek's DebugLoggerUI.
+- **MIMO and modulation of every band, without root on MediaTek phones.** On the Live screen, next to
+  the PCI and bandwidth of the data SIM's band: for example MIMO 2×2 and 64QAM. The phone measures by
+  itself, every minute and when the band changes, through Shizuku and the phone's own modem logger;
+  each measurement uses up to 1 MB of mobile data (none in roaming, or when data flows anyway).
+  Rooted Qualcomm phones read the same values straight from the modem. Can be turned off in
+  Settings → Appearance.
 
 ### Fixed
 - The map no longer draws over the screen's title.

@@ -92,16 +92,12 @@ fun AppShell(
     val context = androidx.compose.ui.platform.LocalContext.current
     val shizuku = (context.applicationContext as pl.btmap.mobile.BtmapApp).shizuku
     val rootActive by shizuku.rootActive.collectAsStateWithLifecycle()
-    val shizukuStatus by shizuku.status.collectAsStateWithLifecycle()
-    // Phones with MediaTek's modem logger can measure MIMO through Shizuku or root.
-    val mimoSupported = remember { pl.btmap.mobile.tools.MimoMeter.isSupported(context) }
-    val showMimo = mimoSupported &&
-        (rootActive || (settings.shizukuEnabled && shizukuStatus == pl.btmap.mobile.tools.ShizukuBridge.Status.READY))
     val tabs = if (rootActive) Tab.entries else Tab.entries - Tab.MODEM
     if (tab !in tabs) tab = Tab.LIVE
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     val screen: Screen = detailKey?.let { Screen.Detail(it) } ?: Screen.TabScreen(tab)
     BackHandler(enabled = detailKey != null) { detailKey = null }
+    if (settings.showMimo && tab == Tab.LIVE && detailKey == null) mimoSource(settings.shizukuEnabled)?.let { MimoEffect(it, core) }
 
     val nav = WindowInsets.navigationBars.asPaddingValues()
     val tabPadding = PaddingValues(top = 4.dp, bottom = nav.calculateBottomPadding() + 96.dp)
@@ -150,7 +146,6 @@ fun AppShell(
                         Tab.LIVE -> LiveScreen(
                             state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
                             showModem = rootActive && settings.modemOnLive,
-                            showMimo = showMimo,
                             onOpenModem = { tab = Tab.MODEM },
                         )
                         Tab.MODEM -> ModemScreen(settings, onSettingsChange, tabPadding)
