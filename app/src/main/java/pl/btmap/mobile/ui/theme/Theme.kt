@@ -45,7 +45,12 @@ data class BtmapColors(
     val cardBorder: Color = divider,
     /** Material 3 style: components use M3 widgets (navigation bar, switches, buttons). */
     val m3: Boolean = false,
+    /** Tones and surfaces of the new look; null in the older two. */
+    val palette: Palette? = null,
+    val surfaces: NovaSurfaces? = null,
 ) {
+    val nova: Boolean get() = palette != null
+
     /** Operator brand colours are tuned for dark backgrounds; darken them on light ones. */
     fun brand(color: Color): Color = if (isDark) color else lerp(color, Color.Black, 0.28f)
 }
@@ -147,6 +152,11 @@ private val M3Shapes = Shapes(
     large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(28.dp),
 )
 
+private val NovaShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp), extraLarge = RoundedCornerShape(34.dp),
+)
+
 private val BaseTypography = Typography()
 
 /** Tabular figures keep columns of numbers from jittering on every refresh. */
@@ -166,22 +176,37 @@ private val BtmapTypography = BaseTypography.copy(
 
 val LocalBtmapColors = staticCompositionLocalOf { DarkExtra }
 
+/** [palette] colours the new look; the older ones have their own scheme. */
 @Composable
-fun BtmapTheme(mode: ThemeMode = ThemeMode.SYSTEM, m3: Boolean = false, dynamic: Boolean = false, content: @Composable () -> Unit) {
+fun BtmapTheme(
+    mode: ThemeMode = ThemeMode.SYSTEM,
+    design: Design = Design.NOVA,
+    dynamic: Boolean = false,
+    palette: Palette = Palettes.NEUTRAL,
+    content: @Composable () -> Unit,
+) {
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
     val context = LocalContext.current
+    val m3 = design == Design.M3
+    val nova = design == Design.NOVA
+    val tones = if (nova) ((if (dynamic) Palettes.wallpaper() else null) ?: palette).animated() else palette
     val scheme = when {
+        nova -> novaScheme(tones, dark)
         !m3 -> if (dark) DarkScheme else LightScheme
         dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> if (dark) M3Dark else M3Light
     }
-    val extra = if (m3) m3Extra(scheme, dark) else if (dark) DarkExtra else LightExtra
+    val extra = if (nova) novaExtra(tones, dark) else if (m3) m3Extra(scheme, dark) else if (dark) DarkExtra else LightExtra
     CompositionLocalProvider(LocalBtmapColors provides extra) {
-        MaterialTheme(colorScheme = scheme, typography = BtmapTypography, shapes = if (m3) M3Shapes else Shapes()) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = if (nova) NovaTypography else BtmapTypography,
+            shapes = if (nova) NovaShapes else if (m3) M3Shapes else Shapes(),
+        ) {
             // Surface sets LocalContentColor, so plain Text follows the theme.
             Surface(color = scheme.background, contentColor = scheme.onBackground, content = content)
         }

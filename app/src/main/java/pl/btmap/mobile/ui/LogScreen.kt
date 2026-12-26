@@ -101,7 +101,7 @@ fun LogScreen(
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(tr("Wyczyścić log?", "Clear the log?")) },
-            text = { Text(tr("Usunie ${entries.size} ${cellsWord(entries.size)} z telefonu. Tego nie da się cofnąć.", "This removes ${entries.size} ${cellsWord(entries.size)} from the phone. It cannot be undone.")) },
+            text = { Text(tr("Usunie ${entries.size} ${cellsWord(entries.size)} z telefonu. Tego nie da się cofnąć.", "This removes ${entries.size} ${cellsWord(entries.size)} from the phone. It cannot be undone.", "Видалить ${entries.size} ${cellsWord(entries.size)} з телефону. Це не можна скасувати.")) },
             confirmButton = {
                 TextButton(onClick = { confirmClear = false; onClear() }) { Text(tr("Wyczyść", "Clear"), color = Btmap.colors.bad) }
             },
@@ -189,7 +189,7 @@ private fun LogRow(
     }
 }
 
-private fun dayLabel(millis: Long): String {
+internal fun dayLabel(millis: Long): String {
     val cal = Calendar.getInstance()
     val today = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
     cal.add(Calendar.DAY_OF_YEAR, -1)
@@ -203,4 +203,4 @@ private fun dayLabel(millis: Long): String {
     }
 }
 
-private fun cellsWord(n: Int) = plural(n, "komórka", "komórki", "komórek", "cell", "cells")
+internal fun cellsWord(n: Int) = plural(n, "komórka", "komórki", "komórek", "cell", "cells")

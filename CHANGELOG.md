@@ -7,6 +7,17 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **A new look.** Every tab was drawn anew around the network's own colour: the signal with its last
+  minute, the bands as wide as they are, the map above it with the station and the direction to it.
+  With two SIMs, one tap shows the first, the second or both side by side. There is a light and a
+  dark theme. The Modem tab is gone; with root its figures are on the Live screen. The previous
+  looks stay in Settings → Appearance.
+- **Dynamic island.** While BTMap works in the background, a pill at the top of the screen shows each
+  network with its signal and band, and for a moment what a band changed to. On Xiaomi HyperOS 3 and
+  Android 16 the system's own island is used, elsewhere the app draws it (Android asks to allow
+  "display over other apps"). Off by default: Settings → Notification.
+- **MCS, CQI and the uplink of each band.** MCS comes with MIMO and modulation. For an aggregated
+  band the app now says when the phone only receives on it.
 - **Tap a route to see what the phone had there.** A point of the route on the map opens a card with
   the network, band, RSRP, RSRQ and SINR, the cell (eNB, PCI, channel) and its station, linked by a
   dashed line. A strip in the signal colours moves along the whole route; with two SIMs, both can be
@@ -19,6 +30,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Settings → Appearance.
 
 ### Fixed
+- **Crash on Android 9 and 10** when GPS was switched on or off, or lost and found its satellites.
+- The notification no longer goes back to "Starting the network monitor…" each time the app is opened.
 - The map no longer draws over the screen's title.
 - **Neighbour cells matched by eNB.** The station database lacks the PCI of about half of the
   cells, and the nearest station that happened to have the same PCI was shown instead of the real

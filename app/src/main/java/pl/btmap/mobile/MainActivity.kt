@@ -28,7 +28,10 @@ import pl.btmap.core.telephony.CellMonitor
 import pl.btmap.mobile.ui.AppShell
 import pl.btmap.mobile.ui.CoverageConsentDialog
 import pl.btmap.mobile.ui.PermissionScreen
+import pl.btmap.mobile.ui.nova.appPalette
 import pl.btmap.mobile.ui.theme.BtmapTheme
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import pl.btmap.mobile.ui.theme.ThemeMode
 import pl.btmap.mobile.settings.Settings
 
@@ -50,7 +53,11 @@ class MainActivity : ComponentActivity() {
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            BtmapTheme(settings.theme, m3 = settings.designM3, dynamic = settings.dynamicColor) {
+            // The app takes the colour of the network of the SIM on the Live screen.
+            val palette by remember {
+                combine(core.state, store.settings) { s, set -> appPalette(set.liveSlot, s.snapshot.sims) }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(remember { appPalette(store.settings.value.liveSlot, core.state.value.snapshot.sims) })
+            BtmapTheme(settings.theme, settings.design, settings.dynamicColor, palette) {
                 Root(core, settings, store::update)
             }
         }

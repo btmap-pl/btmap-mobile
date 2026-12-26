@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 import pl.btmap.core.stations.DbOperators
 import pl.btmap.core.stations.StationSource
 import pl.btmap.mobile.BuildConfig
+import pl.btmap.mobile.ui.theme.Design
 import pl.btmap.mobile.ui.theme.ThemeMode
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.i18n.AppLanguage
@@ -15,9 +16,9 @@ import pl.btmap.mobile.i18n.AppLanguage
 /** User settings. Monitoring in the background is not a setting: the app adapts on its own. */
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    /** Interface style: Material 3 (tonal surfaces, M3 components) instead of the classic look. */
-    val designM3: Boolean = true,
-    /** Material 3 only: colours from the wallpaper (Material You, Android 12+). */
+    /** Interface style. */
+    val design: Design = Design.NOVA,
+    /** Colours from the wallpaper (Material You, Android 12+); not in the classic look. */
     val dynamicColor: Boolean = false,
     /** UI language; SYSTEM follows the phone. */
     val language: AppLanguage = AppLanguage.SYSTEM,
@@ -27,10 +28,20 @@ data class Settings(
     val notificationSignal: Boolean = true,
     val notificationStation: Boolean = true,
     val notificationOtherSim: Boolean = true,
+    /** The dynamic island: networks and bands around the camera while the app works. */
+    val island: Boolean = false,
+    /** SIM slot shown on the island, -1 = both. */
+    val islandSim: Int = -1,
+    /** Beside the network: the signal instead of the band. */
+    val islandSignal: Boolean = false,
+    /** The island says so for a moment when the band changes. */
+    val islandFlash: Boolean = true,
     /** Show neighbour cells on the Live screen. */
     val showNeighbours: Boolean = true,
     /** Measure MIMO and modulation while the Live screen is open and show them with the band. */
     val showMimo: Boolean = true,
+    /** New look, two SIMs: the slot shown on the Live screen, -1 = both, null = the data SIM. */
+    val liveSlot: Int? = null,
     /** Station database used for lookups. */
     val database: StationSource = StationSource.BTSEARCH,
     /** BTSearch: operators (MNC) to keep. */
@@ -105,7 +116,8 @@ class SettingsStore(context: Context) {
         val d = Settings()
         return Settings(
             theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", null)!!) }.getOrDefault(d.theme),
-            designM3 = prefs.getBoolean("designM3", d.designM3),
+            // Up to beta.22 the choice was "designM3"; everyone starts with the new look, the others stay in Settings.
+            design = runCatching { Design.valueOf(prefs.getString("design", null)!!) }.getOrDefault(d.design),
             dynamicColor = prefs.getBoolean("dynamicColor", d.dynamicColor),
             language = runCatching { AppLanguage.valueOf(prefs.getString("language", null)!!) }.getOrDefault(d.language),
             liveRefreshMs = prefs.getLong("liveRefreshMs", d.liveRefreshMs),
@@ -113,8 +125,13 @@ class SettingsStore(context: Context) {
             notificationSignal = prefs.getBoolean("notificationSignal", d.notificationSignal),
             notificationStation = prefs.getBoolean("notificationStation", d.notificationStation),
             notificationOtherSim = prefs.getBoolean("notificationOtherSim", d.notificationOtherSim),
+            island = prefs.getBoolean("island", d.island),
+            islandSim = prefs.getInt("islandSim", d.islandSim),
+            islandSignal = prefs.getBoolean("islandSignal", d.islandSignal),
+            islandFlash = prefs.getBoolean("islandFlash", d.islandFlash),
             showNeighbours = prefs.getBoolean("showNeighbours", d.showNeighbours),
             showMimo = prefs.getBoolean("showMimo", d.showMimo),
+            liveSlot = if (prefs.contains("liveSlot")) prefs.getInt("liveSlot", 0) else null,
             database = runCatching { StationSource.valueOf(prefs.getString("database", null)!!) }.getOrDefault(d.database),
             // Operators no longer offered (Nordisk, PKP PLK, PGE Systemy) are dropped from old settings.
             btsearchMncs = prefs.getStringSet("btsearchMncs", null)?.mapNotNull(String::toIntOrNull)
@@ -138,13 +155,17 @@ class SettingsStore(context: Context) {
         prefs.edit()
             .putString("theme", s.theme.name)
             .putString("language", s.language.name)
-            .putBoolean("designM3", s.designM3)
+            .putString("design", s.design.name)
             .putBoolean("dynamicColor", s.dynamicColor)
             .putLong("liveRefreshMs", s.liveRefreshMs)
             .putString("apiBaseUrl", s.apiBaseUrl)
             .putBoolean("notificationSignal", s.notificationSignal)
             .putBoolean("notificationStation", s.notificationStation)
             .putBoolean("notificationOtherSim", s.notificationOtherSim)
+            .putBoolean("island", s.island)
+            .putInt("islandSim", s.islandSim)
+            .putBoolean("islandSignal", s.islandSignal)
+            .putBoolean("islandFlash", s.islandFlash)
             .putBoolean("showNeighbours", s.showNeighbours)
             .putBoolean("showMimo", s.showMimo)
             .putString("database", s.database.name)
@@ -160,6 +181,7 @@ class SettingsStore(context: Context) {
             .putInt("coverageUploadMinutes", s.coverageUploadMinutes)
             .putBoolean("routeUpload", s.routeUpload)
             .putLong("routeUploadSince", s.routeUploadSince)
+            .apply { if (s.liveSlot == null) remove("liveSlot") else putInt("liveSlot", s.liveSlot) }
             .apply { if (s.coverageConsent == null) remove("coverageConsent") else putBoolean("coverageConsent", s.coverageConsent) }
             .apply()
     }

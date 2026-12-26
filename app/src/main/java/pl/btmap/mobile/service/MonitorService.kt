@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -42,7 +43,10 @@ class MonitorService : Service() {
     private val core: BtmapCore get() = (application as BtmapApp).core
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private lateinit var notifications: NotificationManager
-    private var lastContent: NotificationContent? = null
+    /** What the notification shows; [on]: with the button that turns the island off. */
+    private data class Shown(val content: NotificationContent, val island: IslandContent?, val on: Boolean)
+    private var last: Shown? = null
+    private val island by lazy { IslandOverlay(this) }
     private val collecting = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -72,7 +76,11 @@ class MonitorService : Service() {
             if (!uiVisible) core.stop()
             return START_NOT_STICKY
         }
-        val initial = NotificationContent("BTMap", tr("Uruchamiam monitor sieci…", "Starting the network monitor…"), emptyList())
+        if (intent?.action == ACTION_ISLAND_OFF) (application as BtmapApp).settings.update { it.copy(island = false) }
+        val on = (application as BtmapApp).settings.settings.value.island
+        // Started again each time the app is opened: what the notification says stays.
+        val initial = last?.let { if (on) it else it.copy(island = null, on = false) }
+            ?: Shown(NotificationContent("BTMap", tr("Uruchamiam monitor sieci…", "Starting the network monitor…"), emptyList()), null, on)
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, build(initial), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } catch (e: RuntimeException) {
@@ -81,7 +89,7 @@ class MonitorService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        lastContent = initial
+        last = initial
         if (!core.hasPermissions()) {
             stopSelf()
             return START_NOT_STICKY
@@ -91,15 +99,24 @@ class MonitorService : Service() {
         if (collecting.compareAndSet(false, true)) {
             scope.launch {
                 combine(core.samples, (application as BtmapApp).settings.settings) { state, settings ->
-                    NotificationText.from(state, settings)
+                    // The island drawn by the app is not part of the notification.
+                    val fed = settings.island && Island.kind(this@MonitorService).let { it == Island.Kind.HYPER || it == Island.Kind.CHIP }
+                    Shown(NotificationText.from(state, settings), if (fed) Island.of(state, settings).takeIf { it.sims.isNotEmpty() } else null, settings.island)
                 }
                     .distinctUntilChanged()
-                    .collect { content ->
-                        if (content != lastContent) {
-                            lastContent = content
-                            notifications.notify(NOTIFICATION_ID, build(content))
+                    .collect { shown ->
+                        if (shown != last) {
+                            last = shown
+                            notifications.notify(NOTIFICATION_ID, build(shown))
                         }
                     }
+            }
+            scope.launch(Dispatchers.Main) {
+                combine(core.samples, (application as BtmapApp).settings.settings, uiShown) { state, settings, shown ->
+                    if (settings.island && !shown && Island.kind(this@MonitorService) == Island.Kind.OVERLAY) Island.of(state, settings) to settings.islandFlash else null
+                }
+                    .distinctUntilChanged()
+                    .collect { if (it == null) island.hide() else island.show(it.first, it.second) }
             }
         }
         // Restarted by the system after being killed for memory.
@@ -120,6 +137,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
         scope.cancel()
+        island.hide()
         instance = null
         super.onDestroy()
     }
@@ -138,7 +156,8 @@ class MonitorService : Service() {
         )
     }
 
-    private fun build(content: NotificationContent): Notification {
+    private fun build(shown: Shown): Notification {
+        val (content, island, on) = shown
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -164,7 +183,21 @@ class MonitorService : Service() {
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setColor(0xFF176F5B.toInt())
             .addAction(0, tr("Zatrzymaj", "Stop"), stop)
-        if (content.lines.size > 1) {
+        if (on) {
+            builder.addAction(
+                0, tr("Wyłącz wyspę", "Turn the island off"),
+                PendingIntent.getService(this, 2, Intent(this, MonitorService::class.java).setAction(ACTION_ISLAND_OFF), PendingIntent.FLAG_IMMUTABLE),
+            )
+        }
+        val chip = island != null && Island.kind(this) == Island.Kind.CHIP
+        if (island != null) {
+            val extra = if (chip) Island.chipExtras(island) else Island.hyperExtras(this, island, content.title, content.text)
+            builder.addExtras(extra)
+        }
+        // Android 16 gives the chip only to a few styles; the list of lines is not one of them.
+        if (chip) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(content.lines.ifEmpty { listOf(content.text) }.joinToString("\n")))
+        } else if (content.lines.size > 1) {
             builder.setStyle(
                 NotificationCompat.InboxStyle().also { style -> content.lines.forEach(style::addLine) },
             )
@@ -178,6 +211,8 @@ class MonitorService : Service() {
         private const val CHANNEL_ID = "monitor"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "pl.btmap.mobile.STOP"
+        private const val ACTION_ISLAND_OFF = "pl.btmap.mobile.ISLAND_OFF"
+        private val uiShown = MutableStateFlow(false)
 
         @Volatile private var instance: MonitorService? = null
 
@@ -185,6 +220,7 @@ class MonitorService : Service() {
         @Volatile var uiVisible: Boolean = false
             set(value) {
                 field = value
+                uiShown.value = value
                 instance?.updateMode()
             }
 

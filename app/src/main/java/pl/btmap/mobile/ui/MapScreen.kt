@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.outlined.Add
@@ -91,6 +93,17 @@ import pl.btmap.core.radio.Operators
 import pl.btmap.core.stations.StationDb
 import pl.btmap.mobile.BtmapApp
 import pl.btmap.mobile.ui.theme.Btmap
+import pl.btmap.mobile.ui.nova.AddStationButton
+import pl.btmap.mobile.ui.nova.ChipText
+import pl.btmap.mobile.ui.nova.CoverageChips
+import pl.btmap.mobile.ui.nova.CoverageLegend
+import pl.btmap.mobile.ui.nova.MapChip
+import pl.btmap.mobile.ui.nova.MapNote
+import pl.btmap.mobile.ui.nova.NovaIcons
+import pl.btmap.mobile.ui.nova.NovaSwitch
+import pl.btmap.mobile.ui.nova.RoundButton
+import pl.btmap.mobile.ui.nova.RouteChips
+import pl.btmap.mobile.ui.nova.StationPreview
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -108,7 +121,7 @@ private enum class MapMode(private val pl: String, private val en: String) {
 }
 
 /** The station the SIM in [slot] is connected to, for highlighting. */
-private data class Connected(val slot: Int, val lat: Double, val lng: Double, val color: Int, val label: String)
+private data class Connected(val slot: Int, val lat: Double, val lng: Double, val color: Int, val label: String, val on: Int = AColor.WHITE)
 
 private data class CoverageLayer(val tech: String, val band: String, val cells: Int)
 
@@ -152,10 +165,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     var stationsError by remember { mutableStateOf(false) }
     var stationsLoading by remember { mutableStateOf(false) }
 
-    val mapView = remember { createMap(context, colors.isDark) }
+    val mapView = remember { createMap(context, colors.isDark, colors.nova) }
     val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
     val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density) }
     stationsOverlay.routeDistance = trackOverlay::distancePx
+    stationsOverlay.pins = if (colors.nova) remember { pl.btmap.mobile.ui.nova.PinPainter(context.resources.displayMetrics.density) } else null
+    stationsOverlay.outline = colors.surfaces?.background?.toArgb() ?: 0
+    var details by remember { mutableStateOf(false) }
 
     // Routes travelled, coloured by the data SIM's signal. A trip is picked by its start time;
     // null follows the latest one. Reloaded as soon as a point is added (e.g. on a new cell).
@@ -305,6 +321,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val connected = state.snapshot.sims.mapNotNull { sim ->
         val station = sim.primary?.let(state::stationOf) ?: return@mapNotNull null
         val c = sim.operator?.let { colors.brand(Color(it.color)) } ?: colors.accent
+        if (colors.nova) pl.btmap.mobile.ui.theme.Palettes.of(sim.operator).let { return@mapNotNull Connected(sim.slotIndex, station.lat, station.lng, it.base.toArgb(), "SIM ${sim.slotIndex + 1}", it.on.toArgb()) }
         Connected(sim.slotIndex, station.lat, station.lng, c.toArgb(), "SIM ${sim.slotIndex + 1}")
     }
     stationsOverlay.me = state.fix?.let { GeoPoint(it.lat, it.lng) }
@@ -336,7 +353,32 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         // Clipped: osmdroid otherwise draws over the screen's title.
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().clipToBounds())
 
-        Column(
+        if (colors.nova) Column(
+            Modifier
+                .fillMaxWidth()
+                .onSizeChanged { topHeight = it.height }
+                .padding(top = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp, start = 12.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            NovaSwitch(MapMode.entries.map { it to if (it == MapMode.STATIONS) tr("Stacje", "Stations") else it.label }, mode, { mode = it })
+            if (mode == MapMode.COVERAGE) {
+                CoverageChips(networks, operator, { operator = it; layerKey = "" }, layers[operator].orEmpty().map { "${it.tech}|${it.band}" to "${it.tech} ${it.band}" }, layerKey) { layerKey = it }
+            } else {
+                RouteChips(
+                    showTrack, trip?.let { TrackRecorder.lengthMeters(it) / 1000.0 }, tripIndex, trips.size,
+                    onShow = { tripStart = null; showTrack = true }, onHide = { showTrack = false },
+                    onOlder = { pickTrip((tripIndex + 1).coerceAtMost(trips.size - 1)) }, onNewer = { pickTrip((tripIndex - 1).coerceAtLeast(0)) },
+                    onMenu = { showTrack = true; showTrips = true },
+                ) {
+                    if (localLabel != null && point == null) listOf(false to "BTMap", true to localLabel).forEach { (isLocal, label) ->
+                        MapChip({ showLocal = isLocal }, showLocal == isLocal, colors.surfaces!!.text, colors.surfaces!!.background) { ChipText(label, it) }
+                    }
+                }
+                if (trip != null && !routeTouched) MapNote(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
+                if (zoom < minStationZoom(showLocal)) MapNote(tr("Przybliż mapę, aby zobaczyć nadajniki", "Zoom in to see stations"))
+                else if (!showLocal && stationsError) MapNote(tr("Brak połączenia z btmap.pl — stacje pojawią się po powrocie internetu", "Cannot reach btmap.pl — stations will appear once you are back online"))
+            }
+        } else Column(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { topHeight = it.height }
@@ -439,13 +481,41 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
 
         // Add a station here: at the phone's position, or the map centre without a fix.
-        if (mode == MapMode.STATIONS && point == null) {
+        val addStation: () -> Unit = {
+            val c = mapView.mapCenter
+            val start = EditorStart(state.fix?.lat ?: c.latitude, state.fix?.lng ?: c.longitude, preferredOperator(state.snapshot.sims))
+            if (account.isSignedIn) EditorHost.open(start) { status -> if (status == "APPROVED") reloadStations() } else askSignIn = start
+        }
+        if (colors.nova && point == null) {
+            val low = contentPadding.calculateBottomPadding() + 12.dp
+            Column(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = low), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("© OpenStreetMap", Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = colors.surfaces!!.text.copy(alpha = 0.75f))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (mode == MapMode.STATIONS) AddStationButton(onClick = addStation)
+                    else {
+                        val consent = currentSettings.coverageConsent == true
+                        val pending = remember(uploads, state.snapshot.timestampMillis) { app.core.coverage.pending }
+                        CoverageLegend(
+                            networks.firstOrNull { it.btmapName == operator }, if (version == "0") null else layers[operator].orEmpty().filter { layerKey == "" || "${it.tech}|${it.band}" == layerKey }.sumOf { it.cells },
+                            when {
+                                !consent -> tr("Twoje pomiary nie są wysyłane", "Your measurements are not being sent")
+                                pending > 0 -> tr("Twoje pomiary czekające na wysłanie: $pending", "Your measurements waiting to be sent: $pending", "Ваші вимірювання чекають на надсилання: $pending")
+                                else -> null
+                            },
+                            Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (mode == MapMode.STATIONS) Spacer(Modifier.weight(1f)) else Spacer(Modifier.width(8.dp).weight(0.001f))
+                    RoundButton(NovaIcons.LocateFixed, tr("Moja pozycja", "My position"), size = 58.dp, background = colors.surfaces!!.floating, shape = RoundedCornerShape(20.dp)) {
+                        state.fix?.let { mapView.controller.animateTo(GeoPoint(it.lat, it.lng), 15.0, 600L) }
+                    }
+                }
+                StationPreview(selected.takeIf { mode == MapMode.STATIONS && !details }, state.fix, onClose = { selected = null; mapView.invalidate() }, onDetails = { details = true })
+            }
+        }
+        if (!colors.nova && mode == MapMode.STATIONS && point == null) {
             androidx.compose.material3.ExtendedFloatingActionButton(
-                onClick = {
-                    val c = mapView.mapCenter
-                    val start = EditorStart(state.fix?.lat ?: c.latitude, state.fix?.lng ?: c.longitude, preferredOperator(state.snapshot.sims))
-                    if (account.isSignedIn) EditorHost.open(start) { status -> if (status == "APPROVED") reloadStations() } else askSignIn = start
-                },
+                onClick = addStation,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 16.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp),
@@ -458,7 +528,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
 
         // Locate me.
-        if (point == null) Box(
+        if (!colors.nova && point == null) Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 12.dp)
@@ -492,7 +562,8 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         }
     }
 
-    selected?.let { st ->
+    LaunchedEffect(selected) { if (selected == null) details = false }
+    selected?.takeIf { !colors.nova || details }?.let { st ->
         StationSheet(
             st, state.fix, app.core.api, state.snapshot.sims,
             onEdit = { t -> EditorHost.open(EditorStart(t.lat, t.lng, t.mainOperator?.name, t)) { if (it == "APPROVED") reloadStations() }; selected = null },
@@ -880,24 +951,26 @@ private fun StationDb.MapSite.toMapStation() = MapStation(
 /** BTMap's own stations are few enough to show zoomed far out (the server sends at most 1000). */
 private fun minStationZoom(local: Boolean) = if (local) 11.0 else 6.0
 
-internal fun createMap(context: Context, dark: Boolean): MapView {
+internal fun createMap(context: Context, dark: Boolean, nova: Boolean = false): MapView {
     Configuration.getInstance().apply {
         userAgentValue = context.packageName
         osmdroidBasePath = java.io.File(context.cacheDir, "osmdroid")
         osmdroidTileCache = java.io.File(context.cacheDir, "osmdroid/tiles")
     }
     return MapView(context).apply {
-        setTileSource(TileSourceFactory.MAPNIK)
+        setTileSource(if (nova) pl.btmap.mobile.ui.nova.NovaTileSource(dark) else TileSourceFactory.MAPNIK)
         setMultiTouchControls(true)
         zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
         isTilesScaledToDpi = true
+        if (nova) tilesScaleFactor = 0.72f
         minZoomLevel = 5.0
         maxZoomLevel = 19.0
         controller.setZoom(13.0)
         controller.setCenter(GeoPoint(52.2297, 21.0122))
         // Dark theme: grey-scale first, then invert. Inverting colours directly turns parks and
         // forests magenta/purple; a neutral dark-grey map lets the operator colours stand out.
-        if (dark) overlayManager.tilesOverlay.setColorFilter(darkMapFilter())
+        if (dark && !nova) overlayManager.tilesOverlay.setColorFilter(darkMapFilter())
+        if (nova) overlayManager.tilesOverlay.apply { loadingBackgroundColor = if (dark) 0xFF111116.toInt() else 0xFFECEAF2.toInt(); loadingLineColor = AColor.TRANSPARENT }
     }
 }
 
@@ -965,6 +1038,10 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
     /** Distance of a touch from the shown route: whichever is nearer, the route or a station, opens. */
     var routeDistance: (MotionEvent, MapView) -> Float = { _, _ -> Float.MAX_VALUE }
 
+    /** Set in the new look: pins instead of dots. */
+    var pins: pl.btmap.mobile.ui.nova.PinPainter? = null
+    var outline = 0
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -981,6 +1058,8 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
 
         if (showStations) for (s in sites) {
             proj.toPixels(GeoPoint(s.lat, s.lng), p)
+            pins?.let { it.small(canvas, p.x.toFloat(), p.y.toFloat(), s.colors.ifEmpty { listOf(UNKNOWN_OPERATOR_COLOR.toInt()) }, outline, if (s.key == selectedId) 1.9f else 1f) }
+            if (pins != null) continue
             val slices = s.colors
             if (slices.size <= 1) {
                 fill.color = slices.firstOrNull() ?: UNKNOWN_OPERATOR_COLOR.toInt()
@@ -1008,6 +1087,8 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
                 line.color = c.color
                 canvas.drawLine(q.x.toFloat(), q.y.toFloat(), p.x.toFloat(), p.y.toFloat(), line)
             }
+            pins?.let { it.pin(canvas, p.x.toFloat(), p.y.toFloat(), c.color, c.on, 0.78f) }
+            if (pins != null) continue
             fill.color = (c.color and 0x00FFFFFF) or 0x40000000
             canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r * 3.2f, fill)
             stroke.color = c.color; stroke.strokeWidth = 3.5f * density
@@ -1018,6 +1099,7 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
 
         if (mine != null) {
             proj.toPixels(mine, p)
+            pins?.let { it.me(canvas, p.x.toFloat(), p.y.toFloat()); return }
             fill.color = 0x332582EB
             canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r * 3f, fill)
             fill.color = 0xFF2582EB.toInt()

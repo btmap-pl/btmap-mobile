@@ -675,10 +675,7 @@ private fun Actions(lat: Double, lng: Double, title: String, url: String?, openL
     val clipboard = LocalClipboardManager.current
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionTile(NavigateIcon, tr("Nawiguj", "Navigate"), Modifier.weight(1f), primary = true) {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=%.6f,%.6f".format(Locale.ROOT, lat, lng)))
-            runCatching { context.startActivity(intent) }.onFailure {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(geoUri(lat, lng)))) }
-            }
+            navigateTo(context, lat, lng)
         }
         ActionTile(Icons.Outlined.Share, tr("Udostępnij", "Share"), Modifier.weight(1f)) {
             val text = listOfNotNull(title, url ?: geoUri(lat, lng)).joinToString("\n")
@@ -807,6 +804,13 @@ private fun plural(n: Int, one: String, few: String, many: String): String =
 private fun dmy(date: String) = date.take(10).split('-').reversed().joinToString(".")
 
 private fun coords(lat: Double, lng: Double) = "%.5f, %.5f".format(Locale.ROOT, lat, lng)
+
+internal fun navigateTo(context: android.content.Context, lat: Double, lng: Double) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=%.6f,%.6f".format(Locale.ROOT, lat, lng)))
+    runCatching { context.startActivity(intent) }.onFailure {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(geoUri(lat, lng)))) }
+    }
+}
 
 private fun geoUri(lat: Double, lng: Double) = "geo:%.6f,%.6f?q=%.6f,%.6f".format(Locale.ROOT, lat, lng, lat, lng)
 

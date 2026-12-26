@@ -57,6 +57,12 @@ import pl.btmap.core.LiveState
 import pl.btmap.core.LogEntry
 import pl.btmap.core.api.Station
 import pl.btmap.core.model.CellIdentity
+import pl.btmap.mobile.ui.nova.NAV_HEIGHT
+import pl.btmap.mobile.ui.nova.NovaIcons
+import pl.btmap.mobile.ui.nova.NovaLive
+import pl.btmap.mobile.ui.nova.NovaLog
+import pl.btmap.mobile.ui.nova.NovaNav
+import pl.btmap.mobile.ui.nova.SignalHistory
 import pl.btmap.mobile.ui.theme.Btmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import pl.btmap.core.BtmapCore
@@ -67,6 +73,15 @@ private enum class Tab(private val pl: String, private val en: String) {
     LIVE("Live", "Live"), MODEM("Modem", "Modem"), MAP("Mapa", "Map"), LOG("Log", "Log"), SETTINGS("Ustawienia", "Settings");
 
     val title: String get() = tr(pl, en)
+
+    /** In the new look. */
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+        get() = when (this) {
+            LIVE, MODEM -> NovaIcons.Live
+            MAP -> NovaIcons.Map
+            LOG -> NovaIcons.ScrollText
+            SETTINGS -> NovaIcons.Settings2
+        }
 }
 
 /** What fills the content area: a tab, or the details of one log entry. */
@@ -88,11 +103,14 @@ fun AppShell(
     onNeedStation: (LogEntry) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.LIVE) }
+    androidx.compose.runtime.LaunchedEffect(state.snapshot) { SignalHistory.add(state) }
     // The Modem tab exists only with root (Qualcomm DIAG); without it the app falls back to Live.
     val context = androidx.compose.ui.platform.LocalContext.current
     val shizuku = (context.applicationContext as pl.btmap.mobile.BtmapApp).shizuku
     val rootActive by shizuku.rootActive.collectAsStateWithLifecycle()
-    val tabs = if (rootActive) Tab.entries else Tab.entries - Tab.MODEM
+    val nova = Btmap.colors.nova
+    // The new look shows the modem's figures on the Live screen instead.
+    val tabs = if (rootActive && !nova) Tab.entries else Tab.entries - Tab.MODEM
     if (tab !in tabs) tab = Tab.LIVE
     var detailKey by rememberSaveable { mutableStateOf<String?>(null) }
     val screen: Screen = detailKey?.let { Screen.Detail(it) } ?: Screen.TabScreen(tab)
@@ -100,14 +118,16 @@ fun AppShell(
     if (settings.showMimo && tab == Tab.LIVE && detailKey == null) mimoSource(settings.shizukuEnabled)?.let { MimoEffect(it, core) }
 
     val nav = WindowInsets.navigationBars.asPaddingValues()
-    val tabPadding = PaddingValues(top = 4.dp, bottom = nav.calculateBottomPadding() + 96.dp)
+    val tabPadding = PaddingValues(top = 4.dp, bottom = nav.calculateBottomPadding() + if (nova) NAV_HEIGHT + 24.dp else 96.dp)
     val detailPadding = PaddingValues(top = 4.dp, bottom = nav.calculateBottomPadding() + 24.dp)
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+        // The new look draws under the status bar; its screens keep their distance themselves.
+        val underBar = nova && detailKey == null
+        Column(Modifier.fillMaxSize().then(if (underBar) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))) {
             // The Live screen starts straight with the SIM cards: no title bar.
             AnimatedVisibility(
-                visible = detailKey != null || tab != Tab.LIVE,
+                visible = detailKey != null || (tab != Tab.LIVE && !nova),
                 enter = expandVertically(tween(260)) + fadeIn(tween(260)),
                 exit = shrinkVertically(tween(220)) + fadeOut(tween(160)),
             ) {
@@ -143,7 +163,9 @@ fun AppShell(
             ) { target ->
                 when (target) {
                     is Screen.TabScreen -> when (target.tab) {
-                        Tab.LIVE -> LiveScreen(
+                        Tab.LIVE -> if (nova) Box(Modifier.fillMaxSize().padding(bottom = nav.calculateBottomPadding() + NAV_HEIGHT)) {
+                            NovaLive(state, settings, onSettingsChange, stationUrl, showModem = rootActive && settings.modemOnLive)
+                        } else LiveScreen(
                             state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
                             showModem = rootActive && settings.modemOnLive,
                             onOpenModem = { tab = Tab.MODEM },
@@ -153,7 +175,8 @@ fun AppShell(
                         Tab.SETTINGS -> SettingsScreen(settings, onSettingsChange, core, log.size, tabPadding)
                         Tab.LOG -> {
                             val events by core.events.events.collectAsStateWithLifecycle()
-                            LogTabs(events, tabPadding) { pad -> LogScreen(log, state, pad, { detailKey = it.key }, onClearLog, onNeedStation) }
+                            if (nova) NovaLog(log, events, state, tabPadding.calculateBottomPadding(), { detailKey = it.key }, onClearLog, onNeedStation)
+                            else LogTabs(events, tabPadding) { pad -> LogScreen(log, state, pad, { detailKey = it.key }, onClearLog, onNeedStation) }
                         }
                     }
                     is Screen.Detail -> {
@@ -173,7 +196,9 @@ fun AppShell(
                 .align(Alignment.BottomCenter)
                 .then(if (m3) Modifier else Modifier.padding(bottom = nav.calculateBottomPadding() + 14.dp)),
         ) {
-            if (m3) M3NavigationBar(tabs, current = tab, onSelect = { tab = it })
+            if (nova) pl.btmap.mobile.ui.nova.NavigationBarColour()
+            if (nova) NovaNav(tabs.map { Triple(it, it.title, it.icon) }, tab, nav.calculateBottomPadding()) { tab = it }
+            else if (m3) M3NavigationBar(tabs, current = tab, onSelect = { tab = it })
             else BottomBar(tabs, current = tab, onSelect = { tab = it })
         }
         // The station form, over everything.

@@ -216,7 +216,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                     MetricsRow(cell)
                 }
                 Spacer(Modifier.height(18.dp))
-                IdentityGrid(cell, carrier?.bandwidthLabel, state, mimoRows(sim, carrier))
+                IdentityGrid(cell, carrier?.bandwidthLabel, state, mimoRows(sim, carrier), carrier?.uplinkKhz != 0)
                 StationBlock(cell, state, stationUrl, sim)
             }
         }
@@ -434,7 +434,7 @@ private fun NoMeasurement(carrier: Carrier) {
 
 /** Everything that names the cell; [more] (MIMO, modulation) stands right after the PCI. */
 @Composable
-private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null, more: List<Pair<String, String?>> = emptyList()) {
+private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState? = null, more: List<Pair<String, String?>> = emptyList(), sends: Boolean = true) {
     val id = cell.identity
     // Where the network now reports something else than the station database: the database value struck through.
     val changed = DbChanges.of(id, state?.dbCellOf(id))
@@ -453,7 +453,7 @@ private fun IdentityGrid(cell: Cell, bandwidth: String? = null, state: LiveState
     ).plus(more).plus(listOf(
         channelLabel(id.rat) to id.channel?.toString(),
         "DL" to id.band?.downlinkMhz?.let { "%.1f MHz".format(it) },
-        "UL" to id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
+        "UL" to if (!sends) tr("nie używa", "not used") else id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) },
         tr("Pasmo", "Band") to id.band?.let { if (it.label in it.shortName) it.shortName else "${it.shortName} · ${it.label}" },
         "BW" to (bandwidth ?: id.bandwidthKhz?.let { if (it % 1000 == 0) "${it / 1000}" else "%.1f".format(it / 1000.0) })?.let { "$it MHz" },
     )).filter { it.second != null }
@@ -748,13 +748,13 @@ private fun ListRow(
 
 // ---- Helpers -------------------------------------------------------------------------------
 
-private fun carrierKey(c: Carrier): String = "${c.rat}:${c.channel ?: (if (c.isPrimary) "p" else "?${c.bandwidthKhz}")}"
+internal fun carrierKey(c: Carrier): String = "${c.rat}:${c.channel ?: (if (c.isPrimary) "p" else "?${c.bandwidthKhz}")}"
 
 /**
  * The cell to show for a carrier: the measured one, or one built from its learned identity
  * (no signal) when the modem does not report the SCell separately.
  */
-private fun carrierCell(c: Carrier, primary: Cell): Cell {
+internal fun carrierCell(c: Carrier, primary: Cell): Cell {
     if (c.isPrimary) return primary
     c.cell?.let { return it }
     val id = (c.identity ?: CellIdentity(

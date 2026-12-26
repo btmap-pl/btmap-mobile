@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -54,6 +55,7 @@ import pl.btmap.mobile.BtmapApp
 import pl.btmap.mobile.account.SignInException
 import pl.btmap.mobile.account.signInWithGoogle
 import pl.btmap.mobile.i18n.tr
+import pl.btmap.mobile.ui.nova.NovaIcons
 import pl.btmap.mobile.ui.theme.Btmap
 
 internal fun Context.findActivity(): Activity? {
@@ -166,7 +168,7 @@ internal fun AccountPage() {
             Surface(shape = RoundedCornerShape(28.dp), color = colors.card) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(72.dp).clip(RoundedCornerShape(24.dp)).background(colors.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                        Text("BT", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = colors.accent)
+                        Icon(NovaIcons.MapPin, null, Modifier.size(34.dp), tint = colors.accent)
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(tr("Konto BTMap", "BTMap account"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -237,14 +239,14 @@ private fun Benefits() {
     Surface(shape = RoundedCornerShape(24.dp), color = colors.card) {
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             listOf(
-                "+" to tr("Dodawanie i edycja stacji, z komórkami z Twojej sieci", "Add and edit stations, with cells from your network"),
-                "eNB" to tr("Powiązanie eNB/gNB jednym dotknięciem", "Link an eNB/gNB with one tap"),
-                "✎" to tr("Komentarze i zdjęcia masztów", "Comments and photos of masts"),
-                "★" to tr("Punkty i poziomy za pomoc w bazie", "Points and levels for helping the database"),
-            ).forEach { (mark, text) ->
+                NovaIcons.Plus to tr("Dodawanie i edycja stacji, z komórkami z Twojej sieci", "Add and edit stations, with cells from your network"),
+                NovaIcons.Link to tr("Powiązanie eNB/gNB jednym dotknięciem", "Link an eNB/gNB with one tap"),
+                NovaIcons.Camera to tr("Komentarze i zdjęcia masztów", "Comments and photos of masts"),
+                NovaIcons.Star to tr("Punkty i poziomy za pomoc w bazie", "Points and levels for helping the database"),
+            ).forEach { (icon, text) ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(40.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        Text(mark, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Black, color = colors.accent)
+                        Icon(icon, null, Modifier.size(20.dp), tint = colors.accent)
                     }
                     Spacer(Modifier.width(14.dp))
                     Text(text, style = MaterialTheme.typography.bodyMedium)

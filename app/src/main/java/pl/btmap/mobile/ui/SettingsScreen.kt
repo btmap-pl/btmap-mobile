@@ -60,6 +60,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,6 +96,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +113,17 @@ import pl.btmap.core.api.BtmapApi
 import pl.btmap.mobile.BuildConfig
 import pl.btmap.mobile.settings.Settings
 import pl.btmap.mobile.ui.theme.Btmap
+import pl.btmap.mobile.ui.nova.Choice
+import pl.btmap.mobile.ui.nova.MenuEntry
+import pl.btmap.mobile.ui.nova.NovaAction
+import pl.btmap.mobile.ui.nova.NovaAppearance
+import pl.btmap.mobile.ui.nova.NovaIcons
+import pl.btmap.mobile.ui.nova.NovaNotification
+import pl.btmap.mobile.ui.nova.NovaSettingsMenu
+import pl.btmap.mobile.ui.nova.PageHead
+import pl.btmap.mobile.ui.nova.PageTitle
+import pl.btmap.mobile.ui.nova.SwitchRow
+import pl.btmap.mobile.ui.theme.Design
 import pl.btmap.mobile.ui.theme.ThemeMode
 import java.io.File
 import java.text.SimpleDateFormat
@@ -161,7 +177,8 @@ fun SettingsScreen(
         },
         label = "settingsPage",
     ) { current ->
-        Column(
+        if (Btmap.colors.nova) NovaPage(current, settings, onChange, core, logSize, contentPadding.calculateBottomPadding()) { page = it }
+        else Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -203,6 +220,37 @@ fun SettingsScreen(
     }
 }
 
+/** The settings in the new look: the same pages, drawn as stacks of cards. */
+@Composable
+private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settings) -> Settings) -> Unit, core: BtmapCore, logSize: Int, bottom: androidx.compose.ui.unit.Dp, open: (SettingsPage?) -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val rootActive by (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
+    // What scrolls away goes under the status bar, not between its icons.
+    val under = pl.btmap.mobile.ui.nova.nova.background
+    Column(
+        Modifier.fillMaxSize().drawWithContent { drawContent(); drawRect(under, size = size.copy(height = top.toPx())) }.verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = bottom),
+        verticalArrangement = if (page == null) Arrangement.Top else Arrangement.spacedBy(10.dp),
+    ) {
+        if (page == null) {
+            PageTitle(tr("Ustawienia", "Settings"))
+            SettingsMenu(settings, core, logSize, open)
+            return@Column
+        }
+        PageHead(page.title, top) { open(null) }
+        when (page) {
+            SettingsPage.ACCOUNT -> AccountPage()
+            SettingsPage.DATABASE -> DatabasePage(settings, onChange, core)
+            SettingsPage.BANDS -> BandsPage(settings) { open(SettingsPage.TOOLS) }
+            SettingsPage.APPEARANCE -> NovaAppearance(settings, onChange, mimoHint(settings), rootActive)
+            SettingsPage.NOTIFICATION -> { val live by core.state.collectAsStateWithLifecycle(); NovaNotification(settings, onChange, live) }
+            SettingsPage.MEASUREMENTS -> { Card { ModemAccess(core) }; Card { MeasurementsPage(settings, onChange) } }
+            SettingsPage.DATA -> Card { DataSettings(core, logSize) }
+            SettingsPage.TOOLS -> Card { ToolsPage(settings, onChange) }
+            SettingsPage.ABOUT -> Card { About() }
+        }
+    }
+}
+
 @Composable
 private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOpen: (SettingsPage) -> Unit) {
     val accent = Btmap.colors.accent
@@ -224,6 +272,30 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations", "${formatCount(it.sites)} станцій") } ?: tr("nie pobrano", "not downloaded"))
     }
     val user by rememberAccount().user.collectAsStateWithLifecycle()
+    if (Btmap.colors.nova) {
+        fun entry(page: SettingsPage, icon: ImageVector, summary: String) = MenuEntry(icon, page.title, summary) { onOpen(page) }
+        val style = when (settings.design) { Design.NOVA -> tr("Nowy", "New"); Design.M3 -> tr("Poprzedni", "Previous"); Design.CLASSIC -> tr("Klasyczny", "Classic") }
+        NovaSettingsMenu(
+            user?.nick, user?.let { tr("${it.points} punktów na btmap.pl", "${it.points} points on btmap.pl", "${it.points} балів на btmap.pl") } ?: tr("Zaloguj się przez Google", "Sign in with Google"), { onOpen(SettingsPage.ACCOUNT) },
+            listOf(
+                listOf(
+                    entry(SettingsPage.APPEARANCE, NovaIcons.Palette, listOf(style, theme.lowercase(), language.lowercase()).joinToString(", ")),
+                    entry(SettingsPage.MEASUREMENTS, NovaIcons.Gauge, tr("Co ${settings.liveRefreshMs / 1000} s, w tle oszczędnie", "Every ${settings.liveRefreshMs / 1000} s, less in the background", "Кожні ${settings.liveRefreshMs / 1000} с, у фоні економно")),
+                    entry(SettingsPage.NOTIFICATION, NovaIcons.Bell, if (settings.island) tr("Wyspa włączona", "Island on") else tr("Pasma, $notification", "Bands, $notification")),
+                ),
+                listOf(
+                    entry(SettingsPage.DATABASE, NovaIcons.Database, dbSummary.replace(" · ", ", ")),
+                    entry(SettingsPage.DATA, NovaIcons.HardDrive, tr("$logSize w logu, ${core.dictionary.size} nauczonych", "$logSize in log, ${core.dictionary.size} learned", "$logSize у журналі, ${core.dictionary.size} вивчено")),
+                ),
+                listOf(
+                    entry(SettingsPage.BANDS, NovaIcons.Lock, bandsSummary(settings).replace(" · ", ", ")),
+                    entry(SettingsPage.TOOLS, NovaIcons.Wrench, toolsSummary(settings).replace(" · ", ", ")),
+                    entry(SettingsPage.ABOUT, NovaIcons.Info, tr("Wersja ${BuildConfig.VERSION_NAME}, MIT", "Version ${BuildConfig.VERSION_NAME}, MIT", "Версія ${BuildConfig.VERSION_NAME}, MIT")),
+                ),
+            ),
+        )
+        return
+    }
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
         Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts", "${it.nick} · ${it.points} балів") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Icon(Icons.Outlined.AccountCircle, null, tint = c) },
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
@@ -708,6 +780,10 @@ private fun RateLimitCountdown(until: Long) {
 
 @Composable
 private fun SectionLabel(text: String, index: Int) {
+    if (Btmap.colors.nova) {
+        Text(text, Modifier.padding(start = 14.dp, top = 8.dp).enterAnimation(index), style = pl.btmap.mobile.ui.nova.text(17.0), color = Btmap.colors.text)
+        return
+    }
     Text(
         text.uppercase(), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted,
         modifier = Modifier.padding(start = 6.dp, top = 4.dp).enterAnimation(index),
@@ -796,6 +872,10 @@ private fun OperatorChip(op: DbOperator, selected: Boolean, onClick: () -> Unit)
 @Composable
 private fun WideButton(text: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
     val colors = Btmap.colors
+    if (colors.nova) {
+        NovaAction(text, true, primary, danger, Modifier.fillMaxWidth(), onClick)
+        return
+    }
     if (colors.m3) {
         M3Button(text, true, primary, danger, Modifier.fillMaxWidth().height(48.dp), onClick)
         return
@@ -1641,11 +1721,11 @@ private fun BandChips(bands: List<Int>, label: (Int) -> String, selected: Set<In
 private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
     Label(tr("Styl", "Style"))
     Segmented(
-        options = listOf(true to "Material 3", false to tr("Klasyczny", "Classic")),
-        selected = settings.designM3,
-        onSelect = { m3 -> onChange { it.copy(designM3 = m3) } },
+        options = listOf(Design.NOVA to tr("Nowy", "New"), Design.M3 to tr("Poprzedni", "Previous"), Design.CLASSIC to tr("Klasyczny", "Classic")),
+        selected = settings.design,
+        onSelect = { style -> onChange { it.copy(design = style) } },
     )
-    if (settings.designM3 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+    if (settings.design != Design.CLASSIC && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
         Spacer(Modifier.height(6.dp))
         ToggleRow(
             tr("Kolory z tapety", "Wallpaper colours"),
@@ -1677,22 +1757,23 @@ private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings
 /** The phone measures on its own; this only says whether, and what it needs. */
 @Composable
 private fun MimoToggle(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    ToggleRow(tr("MIMO i modulacja", "MIMO and modulation"), mimoHint(settings), settings.showMimo) { on -> onChange { it.copy(showMimo = on) } }
+}
+
+@Composable
+private fun mimoHint(settings: Settings): String {
     val context = LocalContext.current
     val mediatek = remember { pl.btmap.mobile.tools.MimoMeter.isSupported(context) }
     val source = mimoSource(settings.shizukuEnabled)
-    ToggleRow(
-        tr("MIMO i modulacja", "MIMO and modulation"),
-        when {
-            source == MimoSource.MEDIATEK -> tr(
-                "Przy paśmie karty z danymi. Telefon mierzy sam co 10 sekund, gdy otwarty jest ekran Live. Zużywa do 110 MB danych na godzinę.",
-                "With the band of the data SIM. The phone measures by itself every 10 seconds while the Live screen is open. Uses up to 110 MB of data an hour.",
-            )
-            source == MimoSource.QUALCOMM -> tr("Przy paśmie karty z danymi, prosto z modemu", "With the band of the data SIM, straight from the modem")
-            mediatek -> tr("Przy paśmie karty z danymi. Włącz Shizuku w Narzędziach, żeby telefon mógł mierzyć.", "With the band of the data SIM. Turn on Shizuku in Tools so the phone can measure.")
-            else -> tr("Ten telefon podaje je tylko z rootem", "This phone gives them only with root")
-        },
-        settings.showMimo,
-    ) { on -> onChange { it.copy(showMimo = on) } }
+    return when {
+        source == MimoSource.MEDIATEK -> tr(
+            "Przy paśmie karty z danymi. Telefon mierzy sam co 10 sekund, gdy otwarty jest ekran Live. Zużywa do 110 MB danych na godzinę.",
+            "With the band of the data SIM. The phone measures by itself every 10 seconds while the Live screen is open. Uses up to 110 MB of data an hour.",
+        )
+        source == MimoSource.QUALCOMM -> tr("Przy paśmie karty z danymi, prosto z modemu", "With the band of the data SIM, straight from the modem")
+        mediatek -> tr("Przy paśmie karty z danymi. Włącz Shizuku w Narzędziach, żeby telefon mógł mierzyć.", "With the band of the data SIM. Turn on Shizuku in Tools so the phone can measure.")
+        else -> tr("Ten telefon podaje je tylko z rootem", "This phone gives them only with root")
+    }
 }
 
 /** Status of modem carrier access (DUMP) with the one-time adb command to enable it. */
@@ -1899,6 +1980,13 @@ private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) ->
 
 @Composable
 private fun NotificationPage(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val context = LocalContext.current
+    ToggleRow(tr("Dynamiczna wyspa", "Dynamic island"), tr("Operator i pasmo u góry ekranu, gdy BTMap działa w tle", "Network and band at the top of the screen while BTMap works in the background"), settings.island) { on ->
+        onChange { it.copy(island = on) }
+        if (on && pl.btmap.mobile.service.Island.kind(context) == pl.btmap.mobile.service.Island.Kind.NEEDS_PERMISSION) {
+            runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))) }
+        }
+    }
     ToggleRow(tr("Sygnał", "Signal"), tr("Przybliżone RSRP w treści", "Approximate RSRP in the text"), settings.notificationSignal) { on ->
         onChange { it.copy(notificationSignal = on) }
     }
@@ -2234,6 +2322,10 @@ private fun DiagnosticsButton(label: String, primary: Boolean) {
 
 @Composable
 private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (Btmap.colors.nova) {
+        Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Btmap.colors.card).padding(horizontal = 18.dp, vertical = 16.dp)) { content() }
+        return
+    }
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
@@ -2247,6 +2339,10 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 @Composable
 private fun Label(text: String) {
+    if (Btmap.colors.nova) {
+        Text(text, Modifier.padding(bottom = 9.dp), style = pl.btmap.mobile.ui.nova.text(14.0), color = Btmap.colors.muted)
+        return
+    }
     Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
 }
 
@@ -2265,6 +2361,10 @@ private fun StatRow(label: String, value: String) {
 
 @Composable
 private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    if (Btmap.colors.nova) {
+        SwitchRow(title, subtitle, checked, PaddingValues(vertical = 9.dp), onChange)
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
@@ -2297,6 +2397,10 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChang
 /** Pill-shaped segmented selector with an animated selection. */
 @Composable
 private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    if (Btmap.colors.nova) {
+        Choice(options, selected, onSelect)
+        return
+    }
     if (Btmap.colors.m3) {
         M3Segmented(options, selected, onSelect)
         return
@@ -2354,6 +2458,10 @@ internal fun ActionButton(
     onClick: () -> Unit,
 ) {
     val colors = Btmap.colors
+    if (colors.nova) {
+        NovaAction(text, enabled, primary, danger, onClick = onClick)
+        return
+    }
     if (colors.m3) {
         M3Button(text, enabled, primary, danger, Modifier, onClick)
         return

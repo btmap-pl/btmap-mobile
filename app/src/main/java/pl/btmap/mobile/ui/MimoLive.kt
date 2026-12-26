@@ -89,5 +89,5 @@ fun mimoRows(sim: SimState?, carrier: Carrier?): List<Pair<String, String?>> {
     // Both rows stay in place between measurements, so the figures around them do not jump.
     if (reading == null && !(carrier.isPrimary && mimoWatched.value)) return emptyList()
     val missing = if (measuring) tr("mierzę…", "measuring…") else "—"
-    return listOf("MIMO" to (reading?.mimoLabel ?: missing), tr("Modulacja", "Modulation") to (reading?.modulationLabel ?: missing))
+    return listOf("MIMO" to (reading?.mimoLabel ?: missing), tr("Modulacja", "Modulation") to (reading?.modulationLabel ?: missing), "MCS" to (reading?.mcs?.toString() ?: missing))
 }
