@@ -35,13 +35,12 @@ import java.net.URL
 /**
  * MIMO layers and modulation of each band the data SIM uses, on phones with a MediaTek modem and
  * without root. While the Live screen is open it asks the phone's own DebugLoggerUI (the logger opened
- * from MediaTek's service menu) every now and then for two seconds of modem recording, reads the values
+ * from MediaTek's service menu) every ten seconds for a second and a half of modem recording, reads the values
  * out of it ([MtkMimo]) and deletes it. Shizuku's shell identity holds the permission that app asks of
  * its callers, and may read the folder it records to.
  *
- * There is no permanent recording: the modem writes about 10 MB a second. A new measurement comes when
- * the bands or cells change, otherwise once a minute. The network uses MIMO only while data flows, so
- * a small download over mobile data runs meanwhile, unless the phone is receiving something anyway.
+ * There is no permanent recording: the modem writes up to 10 MB a second. The network uses MIMO only
+ * while data flows, so a small download over mobile data runs meanwhile, unless the phone is receiving something anyway.
  */
 object MimoMeter {
 
@@ -77,24 +76,18 @@ object MimoMeter {
         if (readings.isNotEmpty()) _readings.update { MimoReading.merge(it, readings, System.currentTimeMillis()) }
     }
 
-    /** Measures again and again until cancelled. [carriers] gives the data SIM's carriers of the moment. */
+    /** Measures every [PERIOD_MS] until cancelled. [carriers] gives the data SIM's carriers of the moment. */
     suspend fun keepMeasuring(context: Context, shizuku: ShizukuBridge, carriers: () -> List<Carrier>) {
-        var measured: Set<Any>? = null
-        var next = 0L
-        var missing = 0
+        var inVain = 0
         while (currentCoroutineContext().isActive) {
-            val now = SystemClock.elapsedRealtime()
-            val cells = carriers().mapTo(HashSet<Any>()) { Triple(it.rat, it.band?.number, it.physicalId) }
-            val changed = cells != measured && missing == 0
-            if (cells.isNotEmpty() && now >= (if (changed) next - PERIOD_MS + AFTER_CHANGE_MS else next)) {
-                val failure = lock.withLock { measureOnce(context.applicationContext, shizuku, carriers) }
-                _failure.value = failure
-                // A logger that does not answer is not asked every minute.
-                missing = if (failure == Failure.NO_RECORDING || failure == Failure.LOGGER_BUSY) missing + 1 else 0
-                measured = cells
-                next = SystemClock.elapsedRealtime() + PERIOD_MS * (if (missing > 2) 5 else 1)
-            }
-            delay(1_000)
+            if (carriers().isEmpty()) { delay(1_000); continue }
+            val started = SystemClock.elapsedRealtime()
+            val failure = lock.withLock { measureOnce(context.applicationContext, shizuku, carriers) }
+            _failure.value = failure
+            inVain = if (failure == null) 0 else inVain + 1
+            // Without mobile data, or with a logger that does not answer, it is tried only now and then.
+            val period = if (inVain >= 3) SLOW_PERIOD_MS else PERIOD_MS
+            delay((started + period - SystemClock.elapsedRealtime()).coerceAtLeast(1_000))
         }
     }
 
@@ -113,6 +106,7 @@ object MimoMeter {
     }
 
     private suspend fun record(context: Context, shizuku: ShizukuBridge, current: () -> List<Carrier>): Failure? = coroutineScope {
+        val started = SystemClock.elapsedRealtime()
         val process = shizuku.stream("sh", "-c", RECORD) ?: return@coroutineScope Failure.NO_RECORDING
         val files = ArrayList<String>()
         var folder: String? = null
@@ -146,7 +140,7 @@ object MimoMeter {
                 }
             }
             val measured = mimo.carriers()
-            Log.i(TAG, "records ${mimo.records}, rejected ${mimo.rejected}, carriers $measured")
+            Log.i(TAG, "${SystemClock.elapsedRealtime() - started} ms, records ${mimo.records}, rejected ${mimo.rejected}, carriers $measured")
             val now = System.currentTimeMillis()
             publish(measured.mapNotNull { MimoReading.of(it, before, after, now) })
             if (measured.isEmpty()) Failure.NO_DATA else null
@@ -167,18 +161,20 @@ object MimoMeter {
         withMobileNetwork(context) { network ->
             val cm = context.getSystemService(ConnectivityManager::class.java)
             if (cm?.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) != true) return@withMobileNetwork
-            val until = SystemClock.elapsedRealtime() + RECORD_SECONDS * 1_000
+            val until = SystemClock.elapsedRealtime() + RECORD_MS
             runCatching {
                 val conn = network.openConnection(URL("https://speed.cloudflare.com/__down?bytes=$DOWNLOAD_BYTES")) as HttpURLConnection
                 conn.connectTimeout = 2_000
                 conn.readTimeout = 2_000
+                var whole = false
                 try {
                     val buffer = ByteArray(1 shl 16)
                     conn.inputStream.use { input ->
-                        while (isActive && SystemClock.elapsedRealtime() < until && input.read(buffer) >= 0) Unit
+                        while (isActive && !whole && SystemClock.elapsedRealtime() < until) whole = input.read(buffer) < 0
                     }
                 } finally {
-                    conn.disconnect()
+                    // Read to its end, the connection stays open for the next measurement.
+                    if (!whole) conn.disconnect()
                 }
             }.onFailure { Log.i(TAG, "test download: ${it.message}") }
         }
@@ -189,7 +185,9 @@ object MimoMeter {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
         val active = cm.activeNetwork
         if (cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) {
-            coroutineScope { block(active!!) }
+            // Open connections belong to this object, not to the network it stands for.
+            val network = mobile?.takeIf { it == active } ?: active!!.also { mobile = it }
+            coroutineScope { block(network) }
             return
         }
         val request = NetworkRequest.Builder()
@@ -209,21 +207,22 @@ object MimoMeter {
         }
     }
 
+    private var mobile: Network? = null
+
     private const val TAG = "MimoMeter"
     private const val LOGGER = "com.debug.loggerui"
-    private const val RECORD_SECONDS = 2
-    private const val DOWNLOAD_BYTES = 1_000_000
+    private const val RECORD_MS = 1_500
+    private const val DOWNLOAD_BYTES = 300_000
     /** Received in a quarter of a second: enough data blocks come without a download. */
     private const val ENOUGH_BYTES = 100_000
-    private const val PERIOD_MS = 60_000L
-    /** Shortest time between measurements when the bands or cells change. */
-    private const val AFTER_CHANGE_MS = 10_000L
+    private const val PERIOD_MS = 10_000L
+    private const val SLOW_PERIOD_MS = 60_000L
 
     /** The logger's own interface for commands from a computer; target 2 is the modem log. */
     private const val SEND = "am broadcast -a $LOGGER.ADB_CMD -n $LOGGER/.framework.LogReceiver --ei cmd_target 2 -e cmd_name"
 
     /**
-     * Records for [RECORD_SECONDS] and prints `REC folder` once it runs, then `FILE path` for each
+     * Records for [RECORD_MS] and prints `REC folder` once it runs, then `FILE path` for each
      * finished file; `BUSY` when the logger already records, seen by its files growing (it sets no
      * property). Should the app die meanwhile, the detached part finds the recording still there, stops
      * the recorder and deletes it.
@@ -247,7 +246,7 @@ object MimoMeter {
         export D new
         setsid sh -c 'sleep 20; [ -d "${'$'}D/${'$'}new" ] && $SEND stop; sleep 30; [ -d "${'$'}D/${'$'}new" ] && $SEND clear_logs_${'$'}D/${'$'}new' >/dev/null 2>&1 </dev/null &
         echo "REC ${'$'}D/${'$'}new"
-        sleep $RECORD_SECONDS
+        sleep ${RECORD_MS / 1000.0}
         $SEND stop >/dev/null 2>&1
         a=; b=0; i=0
         while [ "${'$'}a" != "${'$'}b" ] && [ ${'$'}i -lt 20 ]; do

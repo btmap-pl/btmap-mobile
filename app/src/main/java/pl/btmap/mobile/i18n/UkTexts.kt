@@ -594,7 +594,7 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Place on the route" to "Місце на маршруті",
     "measuring…" to "вимірюю…",
     "MIMO and modulation" to "MIMO і модуляція",
-    "With the band of the data SIM. The phone measures by itself while the Live screen is open: every minute and when the band changes. Up to 1 MB of data each time." to "Біля діапазону SIM-картки з даними. Телефон вимірює сам, поки відкрито екран Live: щохвилини та після зміни діапазону. До 1 МБ даних на вимірювання.",
+    "With the band of the data SIM. The phone measures by itself every 10 seconds while the Live screen is open. Uses up to 110 MB of data an hour." to "Біля діапазону SIM-картки з даними. Телефон вимірює сам кожні 10 секунд, поки відкрито екран Live. Витрачає до 110 МБ даних на годину.",
     "With the band of the data SIM, straight from the modem" to "Біля діапазону SIM-картки з даними, просто з модема",
     "With the band of the data SIM. Turn on Shizuku in Tools so the phone can measure." to "Біля діапазону SIM-картки з даними. Увімкніть Shizuku в Інструментах, щоб телефон міг вимірювати.",
     "This phone gives them only with root" to "Цей телефон показує їх лише з root",

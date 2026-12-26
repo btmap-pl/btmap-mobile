@@ -13,8 +13,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
   viewed. RSRQ, SINR and the network are in routes recorded since beta.22.
 - **MIMO and modulation of every band, without root on MediaTek phones.** On the Live screen, next to
   the PCI and bandwidth of the data SIM's band: for example MIMO 2×2 and 64QAM. The phone measures by
-  itself, every minute and when the band changes, through Shizuku and the phone's own modem logger;
-  each measurement uses up to 1 MB of mobile data (none in roaming, or when data flows anyway).
+  itself every 10 seconds through Shizuku and the phone's own modem logger. That uses up to 110 MB of
+  mobile data an hour with the screen open (none in roaming, or when data flows anyway).
   Rooted Qualcomm phones read the same values straight from the modem. Can be turned off in
   Settings → Appearance.
 

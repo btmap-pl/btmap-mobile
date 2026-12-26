@@ -1684,8 +1684,8 @@ private fun MimoToggle(settings: Settings, onChange: ((Settings) -> Settings) ->
         tr("MIMO i modulacja", "MIMO and modulation"),
         when {
             source == MimoSource.MEDIATEK -> tr(
-                "Przy paśmie karty z danymi. Telefon mierzy sam, gdy otwarty jest ekran Live: co minutę i po zmianie pasma. Do 1 MB danych na pomiar.",
-                "With the band of the data SIM. The phone measures by itself while the Live screen is open: every minute and when the band changes. Up to 1 MB of data each time.",
+                "Przy paśmie karty z danymi. Telefon mierzy sam co 10 sekund, gdy otwarty jest ekran Live. Zużywa do 110 MB danych na godzinę.",
+                "With the band of the data SIM. The phone measures by itself every 10 seconds while the Live screen is open. Uses up to 110 MB of data an hour.",
             )
             source == MimoSource.QUALCOMM -> tr("Przy paśmie karty z danymi, prosto z modemu", "With the band of the data SIM, straight from the modem")
             mediatek -> tr("Przy paśmie karty z danymi. Włącz Shizuku w Narzędziach, żeby telefon mógł mierzyć.", "With the band of the data SIM. Turn on Shizuku in Tools so the phone can measure.")

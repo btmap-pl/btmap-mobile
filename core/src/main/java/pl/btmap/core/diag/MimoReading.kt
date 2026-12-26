@@ -26,7 +26,7 @@ data class MimoReading(
             (physicalId == null || carrier.physicalId == null || physicalId == carrier.physicalId)
 
     companion object {
-        const val MAX_AGE_MS = 180_000L
+        const val MAX_AGE_MS = 60_000L
 
         /** A mode counts as used when at least this share of the data blocks had it. */
         private const val MIN_SHARE = 0.2
