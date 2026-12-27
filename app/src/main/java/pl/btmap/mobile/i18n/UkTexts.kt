@@ -514,6 +514,7 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "band from BTMap" to "діапазон із BTMap",
     "bands only" to "лише діапазони",
     "cell" to "сота",
+    "cells" to "соти",
     "changing…" to "зміна…",
     "configuration change" to "зміна конфігурації",
     "connected, disabled" to "підключено, вимкнено",
@@ -668,6 +669,10 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Too few measurements to point to this station's place. Drive past it again, best by another road." to "Замало вимірювань, щоб визначити місце цієї станції. Проїдьте повз неї ще раз, найкраще іншою дорогою.",
     "From one road both of its sides look the same." to "З однієї дороги обидва її боки виглядають однаково.",
     "This is an estimate from your routes." to "Це оцінка за вашими маршрутами.",
+    "Sector directions" to "Напрямки секторів",
+    "Estimated sector directions" to "Оцінені напрямки секторів",
+    "Drive past this station by another street too: one place will remain and the sector directions can be worked out." to "Проїдьте повз цю станцію ще й іншою вулицею: залишиться одне місце, і можна буде визначити напрямки секторів.",
+    "There are too few measurements yet for the sector directions." to "Для напрямків секторів вимірювань поки замало.",
     "Estimate the station's place" to "Оцінити розташування станції",
     "Add this station" to "Додати цю станцію",
 )

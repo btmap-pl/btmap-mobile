@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +50,9 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import kotlin.math.roundToInt
 import pl.btmap.core.api.Station
 import pl.btmap.core.location.Geo
 import pl.btmap.core.model.CellIdentity
@@ -60,9 +65,6 @@ import pl.btmap.core.track.TrackPoint
 import pl.btmap.mobile.i18n.Lang
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.ui.theme.Btmap
-import java.text.SimpleDateFormat
-import java.util.Date
-import kotlin.math.roundToInt
 
 /** What the phone measured at one point of a route: signal, cell and its station, with a slider along the route. */
 @Composable
@@ -191,6 +193,12 @@ private fun LocateRow(state: LocateState) {
             },
             style = MaterialTheme.typography.bodySmall, color = colors.muted,
         )
+        if (e != null && e.sectors.isNotEmpty()) SectorDirections(e.sectors)
+        else if (e != null && e.withDistance > 0) Text(
+            if (e.other != null) tr("Przejedź obok tej stacji jeszcze inną ulicą, a zostanie jedno miejsce i policzymy kierunki sektorów.", "Drive past this station by another street too: one place will remain and the sector directions can be worked out.")
+            else tr("Na kierunki sektorów pomiarów jest jeszcze za mało.", "There are too few measurements yet for the sector directions."),
+            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+        )
         val label = if (!state.asked) tr("Oszacuj położenie stacji", "Estimate the station's place") else if (e != null) tr("Dodaj tę stację", "Add this station") else null
         if (label != null) Text(
             label,
@@ -198,6 +206,25 @@ private fun LocateRow(state: LocateState) {
                 .clickable { if (e != null) state.onAdd(e) else state.onAsk() }.padding(horizontal = 16.dp, vertical = 11.dp),
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
         )
+    }
+}
+
+/** Where the sectors of an estimated station point, how far off that may be, and their cells. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SectorDirections(sectors: List<StationLocator.Sector>) {
+    val muted = Btmap.colors.muted
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Kierunki sektorów", "Sector directions"), style = MaterialTheme.typography.labelMedium, color = muted)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (s in sectors) Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("${s.azimuth}°", Modifier.alignByBaseline(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text("± ${s.within}°", Modifier.alignByBaseline(), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                Text((if (s.cells.size > 1) tr("komórki", "cells") else tr("komórka", "cell")) + " " + s.cells.sorted().joinToString(), style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
     }
 }
 

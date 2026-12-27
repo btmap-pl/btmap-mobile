@@ -173,6 +173,7 @@ internal data class EditorStart(
     val lng: Double,
     val operator: String?,
     val tower: BtmapTower? = null,
+    val notes: String = "",
 )
 
 /**
@@ -202,7 +203,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     var street by remember { mutableStateOf(address.drop(1).joinToString(", ")) }
     var province by remember { mutableStateOf(tower?.province?.takeIf { it in PROVINCES } ?: "") }
     var mastType by remember { mutableStateOf(tower?.mastType ?: "Nieznany") }
-    var notes by remember { mutableStateOf(tower?.notes.orEmpty()) }
+    var notes by remember { mutableStateOf(tower?.notes ?: start.notes) }
     var source by remember { mutableStateOf("") }
     val cells = remember {
         mutableStateListOf<EditCell>().apply {

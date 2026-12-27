@@ -88,6 +88,7 @@ import org.osmdroid.views.overlay.TilesOverlay
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
 import pl.btmap.core.location.GeoFix
+import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.radio.Operators
 import pl.btmap.core.stations.StationDb
@@ -178,7 +179,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
 
     val mapView = remember { createMap(context, colors.isDark, colors.nova) }
     val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
-    val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density) }
+    val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density, androidx.core.content.res.ResourcesCompat.getFont(context, pl.btmap.mobile.R.font.manrope_bold)) }
     stationsOverlay.routeDistance = trackOverlay::distancePx
     stationsOverlay.pins = if (colors.nova) remember { pl.btmap.mobile.ui.nova.PinPainter(context.resources.displayMetrics.density) } else null
     stationsOverlay.outline = colors.surfaces?.background?.toArgb() ?: 0
@@ -237,11 +238,15 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         if (!askedToLocate || id == null) return@LaunchedEffect
         locating = true
         val all = trips
-        located = withContext(Dispatchers.Default) { StationLocator.estimate(StationLocator.heard(all.flatten(), id)) }
+        located = withContext(Dispatchers.Default) {
+            val points = all.flatten()
+            StationLocator.estimate(StationLocator.heard(points, id), StationLocator.elsewhere(points, id))
+        }
         locating = false
     }
     trackOverlay.circles = if (point != null && pointStation == null) listOfNotNull(located?.place, located?.other) else emptyList()
-    trackOverlay.circleColor = reading?.plmn?.let { Operators.byPlmn(Plmn.parse(it))?.color?.toInt() } ?: colors.accent.toArgb()
+    trackOverlay.sectors = if (point != null && pointStation == null) located?.sectors.orEmpty() else emptyList()
+    trackOverlay.night = colors.isDark
     var cardHeight by remember { mutableStateOf(0) }
     var topHeight by remember { mutableStateOf(0) }
     LaunchedEffect(point, cardHeight) {
@@ -259,7 +264,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     LaunchedEffect(located) {
         val e = located ?: return@LaunchedEffect
         delay(120)
-        fitCircles(mapView, listOfNotNull(e.place, e.other), topHeight, cardHeight)
+        fitCircles(mapView, listOfNotNull(e.place.copy(radiusM = maxOf(e.place.radiusM, 400)), e.other), topHeight, cardHeight)
     }
     LaunchedEffect(trip, point, pointStation, located) { mapView.invalidate() }
     androidx.activity.compose.BackHandler(point != null) { pointAt = null }
@@ -598,7 +603,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 onIndex = { i -> trip.getOrNull(i)?.let { pointAt = it.timeMillis } },
                 onClose = { pointAt = null },
                 locate = if (nodeKey == null) null else LocateState(locating, askedToLocate, located, { askedToLocate = true }) { e ->
-                    val start = EditorStart(e.place.lat, e.place.lng, Operators.byPlmn(Plmn.parse(reading.plmn))?.btmapName)
+                    val start = EditorStart(e.place.lat, e.place.lng, Operators.byPlmn(Plmn.parse(reading.plmn))?.btmapName, notes = estimateNotes(e, pointIdentity))
                     if (account.isSignedIn) EditorHost.open(start) { status -> if (status == "APPROVED") reloadStations() } else askSignIn = start
                 },
                 modifier = Modifier
@@ -786,7 +791,7 @@ private fun TrackChip(
             val time = java.text.SimpleDateFormat("d.MM HH:mm", Lang.locale).format(java.util.Date(trip.first().timeMillis))
             Column(Modifier.clickable(onClick = onMenu)) {
                 Text(
-                    if (index == 0) tr("Ostatnia trasa", "Latest route") else tr("Trasa ${index + 1} wstecz", "Route ${index + 1} back"),
+                    if (index == 0) tr("Ostatnia trasa", "Latest route") else tr("Trasa ${index + 1} wstecz", "Route ${index + 1} back", "Маршрут ${index + 1} назад"),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold,
                 )
                 Text("%.1f km · $time".format(Lang.locale, km), style = MaterialTheme.typography.labelSmall, color = colors.muted)
@@ -804,6 +809,15 @@ private fun TrackChip(
 private fun fitTrip(map: MapView, trip: List<TrackPoint>) {
     val box = BoundingBox.fromGeoPointsSafe(trip.map { GeoPoint(it.lat, it.lng) })
     map.post { map.zoomToBoundingBox(box.increaseByScale(1.3f), true) }
+}
+
+/** Tells whoever checks the new station that its place and directions are estimates. */
+private fun estimateNotes(e: StationLocator.Estimate, id: CellIdentity?): String {
+    val node = id?.nodeId?.let { "${if (id.rat == Rat.NR) "gNB" else "eNB"} $it. " }.orEmpty()
+    val within = formatDistance(e.place.radiusM)
+    val place = tr("Położenie oszacowane z pomiarów na trasie, w promieniu $within.", "Place estimated from measurements along a route, within $within.", "Розташування оцінено за вимірюваннями на маршруті, у радіусі $within.")
+    val sectors = if (e.sectors.isEmpty()) "" else " " + tr("Oszacowane kierunki sektorów", "Estimated sector directions") + ": " + e.sectors.joinToString { "${it.azimuth}° (±${it.within}°)" } + "."
+    return node + place + sectors
 }
 
 /** Moves the map so that the circles are seen between the controls and the card. */
@@ -832,7 +846,7 @@ internal fun trackColor(p: TrackPoint): Int = when (powerQuality(p.dbm, p.rat ?:
 }
 
 /** Draws a trip as a line whose colour follows the signal, over a dark outline. */
-private class TrackOverlay(density: Float) : Overlay() {
+private class TrackOverlay(density: Float, font: android.graphics.Typeface?) : Overlay() {
     var trip: List<TrackPoint> = emptyList()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 5f * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
@@ -846,9 +860,15 @@ private class TrackOverlay(density: Float) : Overlay() {
     var station: GeoPoint? = null
     /** Estimated places of a station that is not in the database. */
     var circles: List<StationLocator.Place> = emptyList()
-    var circleColor = 0
-    private val circle = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val dashes = DashPathEffect(floatArrayOf(7f * density, 6f * density), 0f)
+    /** Estimated directions of its sectors; only with a single circle. */
+    var sectors: List<StationLocator.Sector> = emptyList()
+    private val mast = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13f * density; textAlign = Paint.Align.CENTER; typeface = font
+        strokeWidth = 3f * density; strokeJoin = Paint.Join.ROUND
+    }
+    /** Estimates are drawn light on the dark map and dark on the light one. */
+    var night = true
     private val density = density
     private val reach = 28f * density
     private val link = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -872,20 +892,80 @@ private class TrackOverlay(density: Float) : Overlay() {
         return true
     }
 
-    override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
-        if (shadow || trip.size < 2) return
-        val projection: Projection = mapView.projection
+    /** Every line has a wider one below it, so it reads on any background. */
+    private fun cased(casing: Int, color: Int, width: Float, draw: (Paint) -> Unit) {
+        mast.style = Paint.Style.STROKE
+        mast.color = casing and 0xFFFFFF or 0xB3000000.toInt(); mast.strokeWidth = width + 2.1f * density; draw(mast)
+        mast.color = color; mast.strokeWidth = width; draw(mast)
+    }
+
+    /**
+     * An estimated mast as it is from above, the same as on btmap.pl: its antennas, a line the way each
+     * points and an arc as wide as the direction is uncertain. Without sectors a dot in its circle.
+     */
+    private fun drawEstimates(canvas: Canvas, mapView: MapView) {
+        val projection = mapView.projection
+        val ink = if (night) 0xFFF4F4F5.toInt() else 0xFF15181C.toInt()
+        val casing = if (night) 0xFF0B0C0E.toInt() else 0xFFFFFFFF.toInt()
         for (c in circles) {
             projection.toPixels(GeoPoint(c.lat, c.lng), a)
+            val x = a.x.toFloat()
+            val y = a.y.toFloat()
             val r = projection.metersToPixels(c.radiusM.toFloat(), c.lat, mapView.zoomLevelDouble)
-            val rgb = circleColor and 0xFFFFFF
-            circle.style = Paint.Style.FILL; circle.pathEffect = null; circle.color = rgb or 0x33000000
-            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r, circle)
-            circle.color = rgb or 0xFF000000.toInt()
-            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), 5f * density, circle)
-            circle.style = Paint.Style.STROKE; circle.strokeWidth = 2f * density; circle.pathEffect = dashes
-            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r, circle)
+            if (r > (if (sectors.isEmpty()) 8f else 28f) * density) {
+                mast.style = Paint.Style.FILL; mast.color = ink and 0xFFFFFF or 0x0F000000
+                canvas.drawCircle(x, y, r, mast)
+                mast.style = Paint.Style.STROKE; mast.strokeWidth = 1.2f * density; mast.color = ink and 0xFFFFFF or 0x8C000000.toInt()
+                canvas.drawCircle(x, y, r, mast)
+            }
+            // The drawing keeps its size on the screen, but the lines always reach out of the circle.
+            val reach = (r + 36f * density).coerceIn(78f * density, 230f * density)
+            fun along(azimuth: Int, from: Float, to: Float, paint: Paint) {
+                val turn = Math.toRadians(azimuth - 90.0)
+                val cx = Math.cos(turn).toFloat()
+                val cy = Math.sin(turn).toFloat()
+                canvas.drawLine(x + from * cx, y + from * cy, x + to * cx, y + to * cy, paint)
+            }
+            for (s in sectors) {
+                cased(casing, ink and 0xFFFFFF or 0xBF000000.toInt(), 1.3f * density) { along(s.azimuth, 25f * density, reach, it) }
+                cased(casing, ink, 1.3f * density) { canvas.drawArc(x - reach, y - reach, x + reach, y + reach, s.azimuth - 90f - s.within, 2f * s.within, false, it) }
+            }
+            for (s in sectors) cased(casing, ink, 1.3f * density) { along(s.azimuth, 0f, 13f * density, it) }
+            for (s in sectors) {
+                canvas.save()
+                canvas.rotate(s.azimuth.toFloat(), x, y)
+                for ((grow, color) in listOf(0.8f * density to casing, 0f to ink)) {
+                    mast.style = Paint.Style.FILL; mast.color = color
+                    canvas.drawRoundRect(x - 9 * density - grow, y - 18.8f * density - grow, x + 9 * density + grow, y - 13.3f * density + grow, 1.6f * density, 1.6f * density, mast)
+                }
+                canvas.restore()
+            }
+            val dot = (if (sectors.isEmpty()) 4.5f else 3.2f) * density
+            mast.style = Paint.Style.FILL; mast.color = casing
+            canvas.drawCircle(x, y, dot + 0.8f * density, mast)
+            mast.color = ink
+            canvas.drawCircle(x, y, dot, mast)
+            for (s in sectors) {
+                val turn = Math.toRadians(s.azimuth - 90.0)
+                val far = reach + 17f * density
+                val tx = x + (far * Math.cos(turn)).toFloat()
+                val ty = y + (far * Math.sin(turn)).toFloat() - (label.ascent() + label.descent()) / 2
+                label.style = Paint.Style.STROKE; label.color = casing
+                canvas.drawText("${s.azimuth}°", tx, ty, label)
+                label.style = Paint.Style.FILL; label.color = ink
+                canvas.drawText("${s.azimuth}°", tx, ty, label)
+            }
         }
+    }
+
+    override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
+        if (shadow || trip.size < 2) return
+        drawRoute(canvas, mapView)
+        drawEstimates(canvas, mapView)
+    }
+
+    private fun drawRoute(canvas: Canvas, mapView: MapView) {
+        val projection: Projection = mapView.projection
         val path = android.graphics.Path()
         projection.toPixels(GeoPoint(trip[0].lat, trip[0].lng), a)
         path.moveTo(a.x.toFloat(), a.y.toFloat())
