@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.ui.MapStation
 import pl.btmap.mobile.ui.formatDistance
 import pl.btmap.mobile.ui.navigateTo
+import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.theme.Palette
 import pl.btmap.mobile.ui.theme.Palettes
 
@@ -108,9 +110,31 @@ internal fun RouteChips(
     }
 }
 
-/** Which network's coverage is on the map, and of which band. */
+/** What the colours of the coverage map mean; [id] as btmap.pl knows it. */
+enum class CoverageStyle(val id: String, private val pl: String, private val en: String) {
+    NETWORK("network", "Sieć", "Network"), SIGNAL("signal", "Sygnał", "Signal"), TECH("tech", "Technologia", "Technology");
+
+    val label: String get() = tr(pl, en)
+}
+
+class CoverageStep(val label: String, val color: Int)
+
+/** The colours of the map with what each stands for. */
 @Composable
-internal fun CoverageChips(networks: List<Operator>, operator: String, onOperator: (String) -> Unit, bands: List<Pair<String, String>>, band: String, onBand: (String) -> Unit) {
+internal fun CoverageScale(steps: List<CoverageStep>, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        steps.forEach { step ->
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(3.dp)).background(Color(step.color)))
+                Text(step.label, Modifier.padding(top = 3.dp), style = text(12.0, FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/** Which network's coverage is on the map, of which band, and what it is coloured by. */
+@Composable
+internal fun CoverageChips(networks: List<Operator>, operator: String, onOperator: (String) -> Unit, bands: List<Pair<String, String>>, band: String, styles: Set<CoverageStyle>, style: CoverageStyle, onStyle: (CoverageStyle) -> Unit, onBand: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             networks.forEach { op ->
@@ -118,7 +142,10 @@ internal fun CoverageChips(networks: List<Operator>, operator: String, onOperato
                 MapChip({ onOperator(op.btmapName) }, op.btmapName == operator, p.base, p.on) { ChipText(op.btmapName, it) }
             }
         }
-        if (bands.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (styles.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            CoverageStyle.entries.forEach { s -> MapChip({ onStyle(s) }, s == style, nova.text, nova.background) { ChipText(s.label, it) } }
+        }
+        if (bands.isNotEmpty() && (style != CoverageStyle.TECH || styles.isEmpty())) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (listOf("" to tr("Wszystkie", "All")) + bands).forEach { (key, label) ->
                 MapChip({ onBand(key) }, key == band, nova.text, nova.background) { ChipText(label, it) }
             }
@@ -128,7 +155,7 @@ internal fun CoverageChips(networks: List<Operator>, operator: String, onOperato
 
 /** What the coloured area is, as on btmap.pl. */
 @Composable
-internal fun CoverageLegend(operator: Operator?, squares: Int?, note: String?, modifier: Modifier = Modifier) {
+internal fun CoverageLegend(operator: Operator?, squares: Int?, note: String?, modifier: Modifier = Modifier, steps: List<CoverageStep> = emptyList(), hint: String? = null) {
     val color = operator?.let { Color(it.color) } ?: tones.base
     Row(modifier.clip(RoundedCornerShape(20.dp)).background(nova.floating).padding(start = 12.dp, end = 18.dp, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(color), contentAlignment = Alignment.Center) {
@@ -146,6 +173,8 @@ internal fun CoverageLegend(operator: Operator?, squares: Int?, note: String?, m
                 style = text(13.0), color = nova.muted,
             )
             note?.let { Text(it, style = text(12.0), color = nova.muted) }
+            if (steps.isNotEmpty()) CoverageScale(steps, Modifier.padding(top = 9.dp))
+            hint?.let { Text(it, Modifier.padding(top = 5.dp), style = text(12.0), color = nova.muted) }
         }
     }
 }

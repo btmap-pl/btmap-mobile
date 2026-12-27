@@ -7,6 +7,13 @@ All notable changes to BTMap Mobile are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Coverage map by signal and by technology.** Map → Coverage can now be coloured by the network (as
+  before), by the signal in dBm, or by 2G, 3G, 4G, 4G+ and 5G, with a legend. Measurements sent from
+  this version say whether bands were aggregated, which is what 4G+ shows.
+- **Where a station missing from the database may stand.** Tap a point of a route whose cell has no
+  station and choose "Estimate the station's place": the map shows a circle worked out on the phone
+  from your own routes, or two when one road cannot tell its sides apart. From there the station can
+  be added. Routes now also keep the timing advance, which makes the circle smaller.
 - **A new look.** Every tab was drawn anew around the network's own colour: the signal with its last
   minute, the bands as wide as they are, the map above it with the station and the direction to it.
   With two SIMs, one tap shows the first, the second or both side by side. There is a light and a
@@ -34,6 +41,9 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Settings → Appearance.
 
 ### Fixed
+- **Coverage appears at once after choosing another network or band.** Its tiles were downloaded, but
+  drawn only when the map was moved.
+- The Ukrainian name of the Settings tab no longer breaks into two lines in the previous looks.
 - **Crash on Android 9 and 10** when GPS was switched on or off, or lost and found its satellites.
 - The notification no longer goes back to "Starting the network monitor…" each time the app is opened.
 - The map no longer draws over the screen's title.

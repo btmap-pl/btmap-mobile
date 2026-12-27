@@ -661,4 +661,13 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "not used" to "не використовує",
     "Reception errors" to "Помилки прийому",
     "Uplink mod." to "Мод. відправлення",
+    "Technology" to "Технологія",
+    "Network" to "Мережа",
+    "4G+ will appear with measurements from this version of the app" to "4G+ з’явиться з вимірювань цієї версії застосунку",
+    "Working it out from your routes…" to "Обчислюю за вашими маршрутами…",
+    "Too few measurements to point to this station's place. Drive past it again, best by another road." to "Замало вимірювань, щоб визначити місце цієї станції. Проїдьте повз неї ще раз, найкраще іншою дорогою.",
+    "From one road both of its sides look the same." to "З однієї дороги обидва її боки виглядають однаково.",
+    "This is an estimate from your routes." to "Це оцінка за вашими маршрутами.",
+    "Estimate the station's place" to "Оцінити розташування станції",
+    "Add this station" to "Додати цю станцію",
 )

@@ -91,12 +91,16 @@ import pl.btmap.core.location.GeoFix
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.radio.Operators
 import pl.btmap.core.stations.StationDb
+import pl.btmap.core.stations.StationLocator
 import pl.btmap.mobile.BtmapApp
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.nova.AddStationButton
 import pl.btmap.mobile.ui.nova.ChipText
 import pl.btmap.mobile.ui.nova.CoverageChips
 import pl.btmap.mobile.ui.nova.CoverageLegend
+import pl.btmap.mobile.ui.nova.CoverageScale
+import pl.btmap.mobile.ui.nova.CoverageStep
+import pl.btmap.mobile.ui.nova.CoverageStyle
 import pl.btmap.mobile.ui.nova.MapChip
 import pl.btmap.mobile.ui.nova.MapNote
 import pl.btmap.mobile.ui.nova.NovaIcons
@@ -123,7 +127,10 @@ private enum class MapMode(private val pl: String, private val en: String) {
 /** The station the SIM in [slot] is connected to, for highlighting. */
 private data class Connected(val slot: Int, val lat: Double, val lng: Double, val color: Int, val label: String, val on: Int = AColor.WHITE)
 
-private data class CoverageLayer(val tech: String, val band: String, val cells: Int)
+private data class CoverageLayer(val tech: String, val band: String, val cells: Int, /** Squares where the band was aggregated (4G+). */ val aggregated: Int)
+
+/** [layers] by operator; [legend] has the colours the server draws with, empty when it only knows the flat map. */
+private class CoverageMeta(val version: String, val layers: Map<String, List<CoverageLayer>>, val legend: Map<CoverageStyle, List<CoverageStep>>)
 
 /**
  * Map tab: transmitter map from the downloaded station database (with the stations the SIMs are
@@ -145,6 +152,10 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     LaunchedEffect(networks) { if (networks.none { it.btmapName == operator }) { operator = networks.first().btmapName; layerKey = "" } }
     var layers by remember { mutableStateOf<Map<String, List<CoverageLayer>>>(emptyMap()) }
     var version by remember { mutableStateOf("0") }
+    var legend by remember { mutableStateOf<Map<CoverageStyle, List<CoverageStep>>>(emptyMap()) }
+    var style by rememberSaveable { mutableStateOf(CoverageStyle.NETWORK) }
+    // A single band has one technology, so that map is always of all bands.
+    fun colourBy(s: CoverageStyle) { style = s; if (s == CoverageStyle.TECH) layerKey = "" }
     var selected by remember { mutableStateOf<MapStation?>(null) }
     val account = app.account
     var askSignIn by remember { mutableStateOf<EditorStart?>(null) }
@@ -216,11 +227,26 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val pointStation = pointIdentity?.let { state.stationOf(it, it.plmn, pointFix) }
     trackOverlay.selected = point
     trackOverlay.station = pointStation?.let { GeoPoint(it.lat, it.lng) }
+    // Where a station missing from the database may stand, for as long as the point stays on its cells.
+    val nodeKey = pointIdentity?.takeIf { StationLocator.canLocate(it) }?.let { "${it.rat}:${it.plmn?.numeric}:${it.nodeId}" }
+    var locating by remember(nodeKey) { mutableStateOf(false) }
+    var located by remember(nodeKey) { mutableStateOf<StationLocator.Estimate?>(null) }
+    var askedToLocate by remember(nodeKey) { mutableStateOf(false) }
+    LaunchedEffect(nodeKey, askedToLocate) {
+        val id = pointIdentity
+        if (!askedToLocate || id == null) return@LaunchedEffect
+        locating = true
+        val all = trips
+        located = withContext(Dispatchers.Default) { StationLocator.estimate(StationLocator.heard(all.flatten(), id)) }
+        locating = false
+    }
+    trackOverlay.circles = if (point != null && pointStation == null) listOfNotNull(located?.place, located?.other) else emptyList()
+    trackOverlay.circleColor = reading?.plmn?.let { Operators.byPlmn(Plmn.parse(it))?.color?.toInt() } ?: colors.accent.toArgb()
     var cardHeight by remember { mutableStateOf(0) }
     var topHeight by remember { mutableStateOf(0) }
     LaunchedEffect(point, cardHeight) {
         val p = point ?: return@LaunchedEffect
-        if (cardHeight == 0) return@LaunchedEffect
+        if (cardHeight == 0 || located != null) return@LaunchedEffect
         val at = mapView.projection.toPixels(GeoPoint(p.lat, p.lng), null)
         val margin = (24 * context.resources.displayMetrics.density).toInt()
         val bottom = mapView.height - cardHeight
@@ -229,7 +255,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             mapView.controller.animateTo(mapView.projection.fromPixels(at.x, at.y + mapView.height / 2 - (topHeight + bottom) / 2))
         }
     }
-    LaunchedEffect(trip, point, pointStation) { mapView.invalidate() }
+    // Once, when the estimate arrives and the card has grown by its text; the map is then the user's.
+    LaunchedEffect(located) {
+        val e = located ?: return@LaunchedEffect
+        delay(120)
+        fitCircles(mapView, listOfNotNull(e.place, e.other), topHeight, cardHeight)
+    }
+    LaunchedEffect(trip, point, pointStation, located) { mapView.invalidate() }
     androidx.activity.compose.BackHandler(point != null) { pointAt = null }
     var coverageOverlay by remember { mutableStateOf<TilesOverlay?>(null) }
 
@@ -244,7 +276,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     }
     LaunchedEffect(apiBase, mode, uploads) {
         if (mode != MapMode.COVERAGE) return@LaunchedEffect
-        withContext(Dispatchers.IO) { runCatching { fetchMeta(apiBase) }.getOrNull() }?.let { (v, l) -> version = v; layers = l }
+        withContext(Dispatchers.IO) { runCatching { fetchMeta(apiBase) }.getOrNull() }?.let { version = it.version; layers = it.layers; legend = it.legend }
     }
 
     // Station loading, debounced on map movement.
@@ -331,13 +363,16 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     LaunchedEffect(connected, state.fix, mode) { mapView.invalidate() }
 
     // Coverage tile layer for the chosen operator / band.
-    LaunchedEffect(mode, operator, layerKey, version, apiBase) {
+    LaunchedEffect(mode, operator, layerKey, version, apiBase, style, legend.isEmpty()) {
         coverageOverlay?.let { mapView.overlays.remove(it); it.onDetach(mapView) }
         coverageOverlay = null
         if (mode == MapMode.COVERAGE) {
             val (tech, band) = layerKey.split('|').let { if (it.size == 2) it[0] to it[1] else null to null }
-            val source = CoverageTileSource(apiBase, operator, tech, band, version)
-            val overlay = TilesOverlay(MapTileProviderBasic(context, source), context).apply {
+            val source = CoverageTileSource(apiBase, operator, tech, band, version, style.takeIf { it in legend })
+            val tiles = MapTileProviderBasic(context, source)
+            // The map only listens to its own tiles: without this the new ones show up when it is moved.
+            tiles.tileRequestCompleteHandlers.add(org.osmdroid.tileprovider.util.SimpleInvalidationHandler(mapView))
+            val overlay = TilesOverlay(tiles, context).apply {
                 loadingBackgroundColor = AColor.TRANSPARENT
                 loadingLineColor = AColor.TRANSPARENT
             }
@@ -362,7 +397,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
         ) {
             NovaSwitch(MapMode.entries.map { it to if (it == MapMode.STATIONS) tr("Stacje", "Stations") else it.label }, mode, { mode = it })
             if (mode == MapMode.COVERAGE) {
-                CoverageChips(networks, operator, { operator = it; layerKey = "" }, layers[operator].orEmpty().map { "${it.tech}|${it.band}" to "${it.tech} ${it.band}" }, layerKey) { layerKey = it }
+                CoverageChips(networks, operator, { operator = it; layerKey = "" }, layers[operator].orEmpty().map { "${it.tech}|${it.band}" to "${it.tech} ${it.band}" }, layerKey, legend.keys, style, ::colourBy) { layerKey = it }
             } else {
                 RouteChips(
                     showTrack, trip?.let { TrackRecorder.lengthMeters(it) / 1000.0 }, tripIndex, trips.size,
@@ -428,7 +463,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                         }
                     }
                     val available = layers[operator].orEmpty()
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (legend.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CoverageStyle.entries.forEach { s -> ChipButton(s.label, style == s, colors.accent) { colourBy(s) } }
+                        }
+                        legend[style]?.let { CoverageScale(it) }
+                    }
+                    if (style != CoverageStyle.TECH || legend.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ChipButton(tr("Wszystkie pasma", "All bands"), layerKey == "", colors.accent) { layerKey = "" }
                         available.forEach { l ->
                             val key = "${l.tech}|${l.band}"
@@ -503,6 +544,8 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                                 else -> null
                             },
                             Modifier.weight(1f, fill = false),
+                            legend[style].orEmpty(),
+                            if (style == CoverageStyle.TECH && layers[operator].orEmpty().none { it.aggregated > 0 }) tr("4G+ pojawi się z pomiarów tej wersji aplikacji", "4G+ will appear with measurements from this version of the app") else null,
                         )
                     }
                     if (mode == MapMode.STATIONS) Spacer(Modifier.weight(1f)) else Spacer(Modifier.width(8.dp).weight(0.001f))
@@ -554,6 +597,10 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 onSim = { pointSim = it },
                 onIndex = { i -> trip.getOrNull(i)?.let { pointAt = it.timeMillis } },
                 onClose = { pointAt = null },
+                locate = if (nodeKey == null) null else LocateState(locating, askedToLocate, located, { askedToLocate = true }) { e ->
+                    val start = EditorStart(e.place.lat, e.place.lng, Operators.byPlmn(Plmn.parse(reading.plmn))?.btmapName)
+                    if (account.isSignedIn) EditorHost.open(start) { status -> if (status == "APPROVED") reloadStations() } else askSignIn = start
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .onSizeChanged { cardHeight = it.height }
@@ -759,6 +806,21 @@ private fun fitTrip(map: MapView, trip: List<TrackPoint>) {
     map.post { map.zoomToBoundingBox(box.increaseByScale(1.3f), true) }
 }
 
+/** Moves the map so that the circles are seen between the controls and the card. */
+private fun fitCircles(map: MapView, places: List<StationLocator.Place>, topPx: Int, bottomPx: Int) {
+    val corners = places.flatMap { p ->
+        val dLat = p.radiusM / 111_195.0
+        val dLng = dLat / Math.cos(Math.toRadians(p.lat))
+        listOf(GeoPoint(p.lat - dLat, p.lng - dLng), GeoPoint(p.lat + dLat, p.lng + dLng))
+    }
+    val box = BoundingBox.fromGeoPointsSafe(corners)
+    // The box is grown towards the covered edges, in proportion to what they hide of the map.
+    val seen = (map.height - topPx - bottomPx).coerceAtLeast(map.height / 4).toFloat()
+    val high = box.latitudeSpan * 1.12
+    val full = BoundingBox(box.latNorth + high * topPx / seen, box.lonEast, box.latSouth - high * bottomPx / seen, box.lonWest)
+    map.post { map.zoomToBoundingBox(full.increaseByScale(1.05f), true, 0, 16.0, 400L) }
+}
+
 /** Signal colours along a route: green for a strong signal through red, grey without service. */
 internal fun trackColor(p: TrackPoint): Int = when (powerQuality(p.dbm, p.rat ?: Rat.LTE)) {
     Quality.EXCELLENT -> 0xFF22C55E.toInt()
@@ -782,6 +844,12 @@ private class TrackOverlay(density: Float) : Overlay() {
     /** The point whose card is open, and the station it was served by. */
     var selected: TrackPoint? = null
     var station: GeoPoint? = null
+    /** Estimated places of a station that is not in the database. */
+    var circles: List<StationLocator.Place> = emptyList()
+    var circleColor = 0
+    private val circle = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dashes = DashPathEffect(floatArrayOf(7f * density, 6f * density), 0f)
+    private val density = density
     private val reach = 28f * density
     private val link = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 2f * density; color = 0xFFFFFFFF.toInt()
@@ -807,6 +875,17 @@ private class TrackOverlay(density: Float) : Overlay() {
     override fun draw(canvas: Canvas, mapView: MapView, shadow: Boolean) {
         if (shadow || trip.size < 2) return
         val projection: Projection = mapView.projection
+        for (c in circles) {
+            projection.toPixels(GeoPoint(c.lat, c.lng), a)
+            val r = projection.metersToPixels(c.radiusM.toFloat(), c.lat, mapView.zoomLevelDouble)
+            val rgb = circleColor and 0xFFFFFF
+            circle.style = Paint.Style.FILL; circle.pathEffect = null; circle.color = rgb or 0x33000000
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r, circle)
+            circle.color = rgb or 0xFF000000.toInt()
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), 5f * density, circle)
+            circle.style = Paint.Style.STROKE; circle.strokeWidth = 2f * density; circle.pathEffect = dashes
+            canvas.drawCircle(a.x.toFloat(), a.y.toFloat(), r, circle)
+        }
         val path = android.graphics.Path()
         projection.toPixels(GeoPoint(trip[0].lat, trip[0].lng), a)
         path.moveTo(a.x.toFloat(), a.y.toFloat())
@@ -995,19 +1074,21 @@ private class CoverageTileSource(
     private val tech: String?,
     private val band: String?,
     private val version: String,
+    private val style: CoverageStyle?,
 ) : OnlineTileSourceBase(
-    "btmap-coverage-$operator-${tech ?: "all"}-${band ?: "all"}-$version", 5, 18, 256, ".png", arrayOf(apiBase.trimEnd('/')),
+    "btmap-coverage-${style?.id ?: "network"}-$operator-${tech ?: "all"}-${band ?: "all"}-$version", 5, 18, 256, ".png", arrayOf(apiBase.trimEnd('/')),
 ) {
     override fun getTileURLString(index: Long): String {
         val q = StringBuilder("operator=").append(URLEncoder.encode(operator, "UTF-8"))
         tech?.let { q.append("&tech=").append(URLEncoder.encode(it, "UTF-8")) }
         band?.let { q.append("&band=").append(URLEncoder.encode(it, "UTF-8")) }
+        style?.let { q.append("&style=").append(it.id) }
         q.append("&v=").append(version)
         return "${apiBase.trimEnd('/')}/api/coverage/tiles/${MapTileIndex.getZoom(index)}/${MapTileIndex.getX(index)}/${MapTileIndex.getY(index)}.png?$q"
     }
 }
 
-private fun fetchMeta(apiBase: String): Pair<String, Map<String, List<CoverageLayer>>> {
+private fun fetchMeta(apiBase: String): CoverageMeta {
     val conn = URL(apiBase.trimEnd('/') + "/api/coverage/meta").openConnection() as HttpURLConnection
     conn.connectTimeout = 10_000
     conn.readTimeout = 15_000
@@ -1017,9 +1098,14 @@ private fun fetchMeta(apiBase: String): Pair<String, Map<String, List<CoverageLa
         val byOperator = mutableMapOf<String, MutableList<CoverageLayer>>()
         if (list != null) for (i in 0 until list.length()) {
             val l = list.getJSONObject(i)
-            byOperator.getOrPut(l.getString("operator")) { mutableListOf() } += CoverageLayer(l.getString("tech"), l.getString("band"), l.optInt("cells"))
+            byOperator.getOrPut(l.getString("operator")) { mutableListOf() } += CoverageLayer(l.getString("tech"), l.getString("band"), l.optInt("cells"), l.optInt("aggregated"))
         }
-        o.optString("version", "0") to byOperator
+        val colours = o.optJSONObject("legend")
+        val legend = CoverageStyle.entries.mapNotNull { style ->
+            val steps = colours?.optJSONArray(style.id) ?: return@mapNotNull null
+            style to (0 until steps.length()).map { i -> steps.getJSONObject(i).let { CoverageStep(it.getString("label"), AColor.parseColor(it.getString("color"))) } }
+        }.toMap()
+        CoverageMeta(o.optString("version", "0"), byOperator, legend)
     } finally {
         conn.disconnect()
     }

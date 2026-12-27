@@ -249,7 +249,7 @@ private fun TabIcon(tab: Tab, color: Color) {
 
 @Composable
 private fun TabLabel(tab: Tab) {
-    Text(tab.title, style = MaterialTheme.typography.labelMedium)
+    Text(tab.title, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible)
 }
 
 /** Material 3 navigation bar: full width, tonal container, pill indicator behind the selected icon. */

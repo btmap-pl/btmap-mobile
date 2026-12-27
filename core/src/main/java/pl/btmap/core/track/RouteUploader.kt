@@ -5,7 +5,7 @@ import org.json.JSONObject
 import pl.btmap.core.api.BtmapAccount
 import pl.btmap.core.coverage.PrivacyZones
 import pl.btmap.core.location.Geo
-import pl.btmap.core.track.TrackRecorder.Companion.toJson
+import pl.btmap.core.track.TrackRecorder.Companion.putRest
 import java.io.File
 
 /**
@@ -91,7 +91,7 @@ class RouteUploader(
                                     .put(p.rat?.name ?: JSONObject.NULL).put(p.dbm ?: JSONObject.NULL).put(p.band ?: JSONObject.NULL)
                                     .put(p.cell ?: JSONObject.NULL).put(p.rsrq ?: JSONObject.NULL).put(p.snr ?: JSONObject.NULL)
                                     .put(p.plmn ?: JSONObject.NULL)
-                                    .apply { if (p.others.isNotEmpty()) put(JSONArray(p.others.map { it.toJson() })) },
+                                    .putRest(p),
                             )
                         }
                     },

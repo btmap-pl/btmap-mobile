@@ -64,6 +64,20 @@ class CoverageRecorderTest {
     }
 
     @Test
+    fun `aggregated bands are marked, also after a restart`() {
+        val f = tmp.newFile("q.json")
+        CoverageRecorder(f).noPrivacy().apply {
+            record(state(10f, carrier(1355, -100, true)))
+            // The same square again, now with a second band: worth recording once more.
+            record(state(10f, carrier(1355, -100, true), carrier(3526, -105, false)))
+            flush()
+        }
+        val saved = org.json.JSONArray(f.readText())
+        assertEquals(listOf(false, true, true), (0 until saved.length()).map { saved.getJSONObject(it).optBoolean("ca") })
+        assertEquals(3, CoverageRecorder(f).pending)
+    }
+
+    @Test
     fun `queue survives a restart`() {
         val f = tmp.newFile("q.json")
         CoverageRecorder(f).noPrivacy().apply { record(state(10f, carrier(1355, -100, true))); flush() }

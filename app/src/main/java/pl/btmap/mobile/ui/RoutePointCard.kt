@@ -54,6 +54,7 @@ import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.model.Rat
 import pl.btmap.core.radio.Operators
+import pl.btmap.core.stations.StationLocator
 import pl.btmap.core.track.SimReading
 import pl.btmap.core.track.TrackPoint
 import pl.btmap.mobile.i18n.Lang
@@ -78,6 +79,8 @@ internal fun RoutePointCard(
     onIndex: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** For a cell without a station: where it may stand. */
+    locate: LocateState? = null,
 ) {
     val point = trip[index]
     val count = trip.size
@@ -149,6 +152,7 @@ internal fun RoutePointCard(
                         )
                     }
                 }
+                if (station == null && locate != null) LocateRow(locate)
             }
         }
         if (count > 1) {
@@ -162,6 +166,38 @@ internal fun RoutePointCard(
                 }
             }
         }
+    }
+}
+
+/** The estimate of a station's place from the phone's own routes; [result] is null until asked for. */
+internal class LocateState(val busy: Boolean, val asked: Boolean, val result: StationLocator.Estimate?, val onAsk: () -> Unit, val onAdd: (StationLocator.Estimate) -> Unit)
+
+@Composable
+private fun LocateRow(state: LocateState) {
+    val colors = Btmap.colors
+    val e = state.result
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state.asked) Text(
+            when {
+                state.busy -> tr("Liczę z Twoich tras…", "Working it out from your routes…")
+                e == null -> tr("Za mało pomiarów, aby wskazać miejsce tej stacji. Przejedź obok niej jeszcze raz, najlepiej inną drogą.", "Too few measurements to point to this station's place. Drive past it again, best by another road.")
+                else -> {
+                    val within = formatDistance(e.place.radiusM)
+                    if (e.other != null) tr("Stacja powinna być w jednym z okręgów na mapie, w promieniu $within.", "The station should be inside one of the circles on the map, within $within.", "Станція має бути в одному з кіл на мапі, у радіусі $within.") + " " +
+                        tr("Z jednej drogi obie jej strony wyglądają tak samo.", "From one road both of its sides look the same.")
+                    else tr("Stacja powinna być w okręgu na mapie, w promieniu $within.", "The station should be inside the circle on the map, within $within.", "Станція має бути в колі на мапі, у радіусі $within.") + " " +
+                        tr("To szacunek z Twoich tras.", "This is an estimate from your routes.")
+                }
+            },
+            style = MaterialTheme.typography.bodySmall, color = colors.muted,
+        )
+        val label = if (!state.asked) tr("Oszacuj położenie stacji", "Estimate the station's place") else if (e != null) tr("Dodaj tę stację", "Add this station") else null
+        if (label != null) Text(
+            label,
+            Modifier.clip(RoundedCornerShape(12.dp)).background(colors.accent.copy(alpha = 0.16f))
+                .clickable { if (e != null) state.onAdd(e) else state.onAsk() }.padding(horizontal = 16.dp, vertical = 11.dp),
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

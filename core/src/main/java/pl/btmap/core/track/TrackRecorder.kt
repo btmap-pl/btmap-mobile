@@ -18,6 +18,8 @@ import java.io.File
 /** What another SIM of the phone measured at a point of the route. */
 data class SimReading(
     val rat: Rat?, val dbm: Int?, val band: String?, val cell: String?, val rsrq: Int?, val snr: Int?, val plmn: String,
+    /** Distance from the mast by timing advance, metres; helps to find stations missing from the database. */
+    val taM: Int? = null,
 ) {
     /** The serving cell, read back from [cell] ("RAT:cell id:PCI:channel"); null without service. */
     val identity: CellIdentity?
@@ -62,9 +64,11 @@ data class TrackPoint(
     val plmn: String? = null,
     /** The other SIMs, on their own networks, so one drive compares two operators. */
     val others: List<SimReading> = emptyList(),
+    /** Distance of the data SIM from its mast by timing advance, metres. */
+    val taM: Int? = null,
 ) {
     /** What every SIM measured here, the data SIM first. */
-    val readings: List<SimReading> get() = listOf(SimReading(rat, dbm, band, cell, rsrq, snr, plmn.orEmpty())) + others
+    val readings: List<SimReading> get() = listOf(SimReading(rat, dbm, band, cell, rsrq, snr, plmn.orEmpty(), taM)) + others
 }
 
 /**
@@ -101,7 +105,7 @@ class TrackRecorder(private val file: File) {
         return add(
             TrackPoint(
                 now, fix.lat, fix.lng, own.rat, own.dbm, own.band, own.cell, own.rsrq, own.snr,
-                plmn = sim.registeredPlmn?.numeric, others = others.map(::reading),
+                plmn = sim.registeredPlmn?.numeric, others = others.map(::reading), taM = own.taM,
             ),
         )
     }
@@ -125,6 +129,7 @@ class TrackRecorder(private val file: File) {
             rsrq = if (nr) signal?.ssRsrq else signal?.rsrq,
             snr = if (nr) signal?.ssSinr else signal?.snr,
             plmn = sim.registeredPlmn?.numeric.orEmpty(),
+            taM = cell?.taDistanceMeters,
         )
     }
 
@@ -184,7 +189,7 @@ class TrackRecorder(private val file: File) {
                 JSONArray().put(p.timeMillis).put(p.lat).put(p.lng).put(p.rat?.name ?: "")
                     .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: "")
                     .put(p.rsrq ?: Int.MIN_VALUE).put(p.snr ?: Int.MIN_VALUE).put(p.plmn ?: "")
-                    .apply { if (p.others.isNotEmpty()) put(JSONArray(p.others.map { it.toJson() })) },
+                    .putRest(p),
             )
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -209,6 +214,7 @@ class TrackRecorder(private val file: File) {
                     snr = a.optInt(8, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
                     plmn = a.optString(9).takeIf { it.isNotEmpty() },
                     others = a.optJSONArray(10)?.let { list -> (0 until list.length()).mapNotNull { list.optJSONArray(it)?.let(::readingOf) } }.orEmpty(),
+                    taM = if (a.isNull(11)) null else a.optInt(11),
                 )
             }
         }
@@ -218,11 +224,18 @@ class TrackRecorder(private val file: File) {
         /** RAT, dBm, band, cell, RSRQ, SNR, network: the order the server uses too. */
         internal fun SimReading.toJson(): JSONArray = JSONArray().put(rat?.name ?: JSONObject.NULL).put(dbm ?: JSONObject.NULL)
             .put(band ?: JSONObject.NULL).put(cell ?: JSONObject.NULL).put(rsrq ?: JSONObject.NULL).put(snr ?: JSONObject.NULL).put(plmn)
+            .apply { taM?.let { put(it) } }
+
+        /** After the data SIM's reading: the other SIMs, then its distance from the mast. */
+        internal fun JSONArray.putRest(p: TrackPoint): JSONArray = apply {
+            if (p.others.isNotEmpty()) put(JSONArray(p.others.map { it.toJson() })) else if (p.taM != null) put(JSONObject.NULL)
+            p.taM?.let { put(it) }
+        }
 
         private fun readingOf(a: JSONArray): SimReading? {
             fun text(i: Int) = if (a.isNull(i)) null else a.optString(i).takeIf { it.isNotEmpty() }
             fun number(i: Int) = if (a.isNull(i)) null else a.optInt(i)
-            return SimReading(text(0)?.let { runCatching { Rat.valueOf(it) }.getOrNull() }, number(1), text(2), text(3), number(4), number(5), text(6) ?: return null)
+            return SimReading(text(0)?.let { runCatching { Rat.valueOf(it) }.getOrNull() }, number(1), text(2), text(3), number(4), number(5), text(6) ?: return null, number(7))
         }
 
         const val MIN_STEP_M = 25.0

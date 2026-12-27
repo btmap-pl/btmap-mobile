@@ -24,6 +24,8 @@ data class CoverageSample(
     val rsrp: Int,
     /** When it was measured; samples are held back for a while (see [CoverageRecorder.upload]). */
     val timeMillis: Long = 0,
+    /** The phone had LTE bands aggregated (4G+). */
+    val aggregated: Boolean = false,
 )
 
 /**
@@ -82,6 +84,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         for (sim in state.snapshot.sims) {
             val plmn = sim.registeredPlmn ?: continue
             if (sim.isRoaming) continue
+            val lteAggregated = sim.carriers.count { it.rat == Rat.LTE } > 1
             for (carrier in sim.carriers) {
                 val band = carrier.band ?: continue
                 val cell = carrier.cell ?: continue
@@ -95,6 +98,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                 } ?: continue
                 val tech = when (carrier.rat) { Rat.NR -> "5G"; Rat.LTE -> "LTE"; Rat.WCDMA -> "UMTS"; Rat.GSM -> "GSM" }
                 val layer = "${plmn.numeric}:$tech:${band.label}"
+                val ca = lteAggregated && carrier.rat == Rat.LTE
                 // A moment of poor GPS or a stale reading leaves holes in a drive; when the same
                 // band was measured a short way back, the squares in between get the readings
                 // interpolated along the straight line.
@@ -115,12 +119,12 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                 }
                 lastByLayer[layer] = Last(fix.lat, fix.lng, now, dbm)
                 for ((lat, lng, value) in points) {
-                    val key = "${floor(lat / GRID_LAT).toLong()}:${floor(lng / GRID_LNG).toLong()}:$layer"
+                    val key = "${floor(lat / GRID_LAT).toLong()}:${floor(lng / GRID_LNG).toLong()}:$layer${if (ca) "+" else ""}"
                     if (now - (lastRecorded[key] ?: 0) < REPEAT_MS) continue
                     lastRecorded[key] = now
                     // Near the start of this trip: never recorded at all.
                     if (isPrivate(lat, lng)) continue
-                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now)
+                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now, ca)
                 }
             }
         }
@@ -205,6 +209,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
             put(
                 JSONObject().put("lat", Math.round(it.lat * 1e5) / 1e5).put("lng", Math.round(it.lng * 1e5) / 1e5)
                     .put("mcc", it.mcc).put("mnc", it.mnc).put("tech", it.tech).put("band", it.band).put("rsrp", it.rsrp)
+                    .apply { if (it.aggregated) put("ca", true) }
                     .apply { if (forDisk) put("t", it.timeMillis) },
             )
         }
@@ -217,7 +222,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         return (0 until a.length()).mapNotNull { i ->
             runCatching {
                 val o = a.getJSONObject(i)
-                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"), o.optLong("t", loadedAt))
+                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"), o.optLong("t", loadedAt), o.optBoolean("ca"))
             }.getOrNull()
         }
     }

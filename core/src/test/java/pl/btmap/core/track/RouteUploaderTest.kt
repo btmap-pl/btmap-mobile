@@ -57,6 +57,21 @@ class RouteUploaderTest {
     }
 
     @Test
+    fun `distances by timing advance survive a restart and reach the server format`() {
+        val file = temp("track")
+        val second = SimReading(Rat.LTE, -88, "800", "LTE:5:6:7", null, 9, "26001", 390)
+        TrackRecorder(file).apply { drive(1_000, 20).forEachIndexed { i, p -> add(if (i == 0) p.copy(taM = 624) else p.copy(others = listOf(second))) }; flush() }
+        val (first, next) = TrackRecorder(file).trips().single()
+        assertEquals(624, first.taM)
+        assertEquals(624, first.readings.first().taM)
+        assertEquals(null to listOf(second), next.taM to next.others)
+        val encoded = RouteUploader.encode(listOf(first, next)).getJSONArray("trips").getJSONObject(0).getJSONArray("points")
+        assertEquals("[null,624]", "[${encoded.getJSONArray(0).get(10)},${encoded.getJSONArray(0).get(11)}]")
+        assertEquals(390, encoded.getJSONArray(1).getJSONArray(10).getJSONArray(0).getInt(7))
+        assertEquals(11, encoded.getJSONArray(1).length())
+    }
+
+    @Test
     fun `quality and network survive a restart and reach the server format`() {
         val file = temp("track")
         TrackRecorder(file).apply { drive(1_000, 20).forEach(::add); flush() }
