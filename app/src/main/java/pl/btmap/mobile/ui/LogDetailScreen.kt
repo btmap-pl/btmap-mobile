@@ -121,7 +121,7 @@ fun LogDetailScreen(
             Sparkline(entry.history, brand, Modifier.fillMaxWidth().height(96.dp))
             Spacer(Modifier.height(6.dp))
             Text(
-                tr("${entry.samples} pomiarów · ${clock.format(Date(entry.firstSeenMillis))} – ${clock.format(Date(entry.lastSeenMillis))}", "${entry.samples} samples · ${clock.format(Date(entry.firstSeenMillis))} – ${clock.format(Date(entry.lastSeenMillis))}"),
+                tr("${entry.samples} pomiarów · ${clock.format(Date(entry.firstSeenMillis))} – ${clock.format(Date(entry.lastSeenMillis))}", "${entry.samples} samples · ${clock.format(Date(entry.firstSeenMillis))} – ${clock.format(Date(entry.lastSeenMillis))}", "${entry.samples} вимірювань · ${clock.format(Date(entry.firstSeenMillis))} – ${clock.format(Date(entry.lastSeenMillis))}"),
                 style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
             )
         }
@@ -272,8 +272,8 @@ private fun WhereCaughtCard(entry: LogEntry, station: Station?, modifier: Modifi
             },
         )
         Spacer(Modifier.height(8.dp))
-        Legend(colors.accent, tr("ostatnio tutaj · ${clock.format(Date(entry.lastSeenMillis))}", "last here · ${clock.format(Date(entry.lastSeenMillis))}"))
-        if (best != null) Legend(colors.good, tr("najlepszy odbiór${entry.bestDbm?.let { " · $it dBm" } ?: ""}", "best reception${entry.bestDbm?.let { " · $it dBm" } ?: ""}"), ring = true)
+        Legend(colors.accent, tr("ostatnio tutaj · ${clock.format(Date(entry.lastSeenMillis))}", "last here · ${clock.format(Date(entry.lastSeenMillis))}", "востаннє тут · ${clock.format(Date(entry.lastSeenMillis))}"))
+        if (best != null) Legend(colors.good, tr("najlepszy odbiór${entry.bestDbm?.let { " · $it dBm" } ?: ""}", "best reception${entry.bestDbm?.let { " · $it dBm" } ?: ""}", "найкращий прийом${entry.bestDbm?.let { " · $it dBm" } ?: ""}"), ring = true)
         if (station != null) Legend(colors.bad, tr("stacja · ${station.address}", "station · ${station.address}", "станція · ${station.address}"), triangle = true)
         Spacer(Modifier.height(4.dp))
         Text(

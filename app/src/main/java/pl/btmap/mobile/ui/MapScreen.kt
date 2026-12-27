@@ -699,7 +699,7 @@ private fun TripsSheet(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmAll = false },
             title = { Text(tr("Usunąć wszystkie trasy?", "Delete all routes?")) },
-            text = { Text(tr("Usunie ${trips.size} tras z telefonu. Tego nie da się cofnąć.", "Removes ${trips.size} routes from the phone. This cannot be undone.")) },
+            text = { Text(tr("Usunie ${trips.size} tras z telefonu. Tego nie da się cofnąć.", "Removes ${trips.size} routes from the phone. This cannot be undone.", "Буде видалено маршрутів із телефону: ${trips.size}. Це не можна скасувати.")) },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { onDeleteAll(); confirmAll = false }) { Text(tr("Usuń", "Delete"), color = colors.bad) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmAll = false }) { Text(tr("Anuluj", "Cancel")) } },
         )

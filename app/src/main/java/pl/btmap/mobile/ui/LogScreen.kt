@@ -72,7 +72,7 @@ fun LogScreen(
         item(key = "header") {
             Row(Modifier.padding(start = 20.dp, end = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    tr("${entries.size} ${cellsWord(entries.size)} · ${entries.count { it.lastSeenMillis > System.currentTimeMillis() - 10_000 }} teraz", "${entries.size} ${cellsWord(entries.size)} · ${entries.count { it.lastSeenMillis > System.currentTimeMillis() - 10_000 }} now"),
+                    tr("${entries.size} ${cellsWord(entries.size)} · ${entries.count { it.lastSeenMillis > System.currentTimeMillis() - 10_000 }} teraz", "${entries.size} ${cellsWord(entries.size)} · ${entries.count { it.lastSeenMillis > System.currentTimeMillis() - 10_000 }} now", "${entries.size} ${cellsWord(entries.size)} · ${entries.count { it.lastSeenMillis > System.currentTimeMillis() - 10_000 }} зараз"),
                     style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted, modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { confirmClear = true }) {

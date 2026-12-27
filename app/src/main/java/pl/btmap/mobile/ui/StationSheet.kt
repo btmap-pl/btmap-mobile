@@ -94,6 +94,7 @@ import pl.btmap.core.radio.Operators
 import pl.btmap.core.stations.StationDb
 import pl.btmap.mobile.R
 import pl.btmap.mobile.i18n.tr
+import pl.btmap.mobile.i18n.ukPlural
 import pl.btmap.mobile.ui.theme.Btmap
 import java.util.Locale
 import kotlin.math.cos
@@ -327,7 +328,7 @@ private fun SectorsCard(azimuths: List<Int>, brand: Color) {
             Column(Modifier.weight(1f)) {
                 Text(tr("Sektory", "Sectors"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    tr("${azimuths.size} ${plural(azimuths.size, "kierunek", "kierunki", "kierunków")} anten", "${azimuths.size} antenna direction${if (azimuths.size == 1) "" else "s"}"),
+                    tr("${azimuths.size} ${plural(azimuths.size, "kierunek", "kierunki", "kierunków")} anten", "${azimuths.size} antenna direction${if (azimuths.size == 1) "" else "s"}", "${azimuths.size} ${ukPlural(azimuths.size, "напрямок", "напрямки", "напрямків")} антен"),
                     style = MaterialTheme.typography.bodySmall, color = colors.muted,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -367,7 +368,7 @@ private fun BandsTab(op: TowerOperator?) {
                         Column(Modifier.weight(1f)) {
                             Text(techLabel(tech), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                tr("${list.size} ${plural(list.size, "pasmo", "pasma", "pasm")}", "${list.size} band${if (list.size == 1) "" else "s"}") +
+                                tr("${list.size} ${plural(list.size, "pasmo", "pasma", "pasm")}", "${list.size} band${if (list.size == 1) "" else "s"}", "${list.size} ${ukPlural(list.size, "діапазон", "діапазони", "діапазонів")}") +
                                     (list.mapNotNull { it.entryDate }.maxOrNull()?.let { tr(" · wpis UKE ${dmy(it)}", " · UKE entry ${dmy(it)}", " · запис UKE ${dmy(it)}") } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             )
@@ -447,7 +448,7 @@ private fun CellsTab(groups: List<CellGroup>, brand: Color) {
                         Column(Modifier.weight(1f)) {
                             Text(techLabel(g.tech), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text(
-                                tr("${g.cells.size} ${plural(g.cells.size, "komórka", "komórki", "komórek")}", "${g.cells.size} cell${if (g.cells.size == 1) "" else "s"}"),
+                                tr("${g.cells.size} ${plural(g.cells.size, "komórka", "komórki", "komórek")}", "${g.cells.size} cell${if (g.cells.size == 1) "" else "s"}", "${g.cells.size} ${ukPlural(g.cells.size, "сота", "соти", "сот")}"),
                                 style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             )
                         }

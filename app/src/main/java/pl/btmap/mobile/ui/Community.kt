@@ -116,7 +116,7 @@ internal fun CommunityActions(tower: BtmapTower, op: TowerOperator?, sims: List<
             signedIn(tr("Zmiany stacji wysyłasz ze swojego konta btmap.pl.", "Station changes are sent from your btmap.pl account.")) { onEdit(tower) }
         }
         nodes.forEach { (tech, node) ->
-            CommunityChip(TowerGlyph, tr("Powiąż ${if (tech == "5G") "gNB" else "eNB"} $node", "Link ${if (tech == "5G") "gNB" else "eNB"} $node"), colors.good) {
+            CommunityChip(TowerGlyph, tr("Powiąż ${if (tech == "5G") "gNB" else "eNB"} $node", "Link ${if (tech == "5G") "gNB" else "eNB"} $node", "Зв’язати ${if (tech == "5G") "gNB" else "eNB"} $node"), colors.good) {
                 signedIn(tr("Powiązanie trafia do moderacji z Twojego konta.", "The link goes to moderation from your account.")) { linking = tech to node }
             }
         }
@@ -136,12 +136,13 @@ internal fun CommunityActions(tower: BtmapTower, op: TowerOperator?, sims: List<
         AlertDialog(
             onDismissRequest = { if (!busy) linking = null },
             containerColor = colors.card,
-            title = { Text(tr("Powiązać ${if (tech == "5G") "gNB" else "eNB"} $node?", "Link ${if (tech == "5G") "gNB" else "eNB"} $node?"), fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Powiązać ${if (tech == "5G") "gNB" else "eNB"} $node?", "Link ${if (tech == "5G") "gNB" else "eNB"} $node?", "Зв’язати ${if (tech == "5G") "gNB" else "eNB"} $node?"), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     tr(
                         "Twój telefon jest teraz na tym ${if (tech == "5G") "gNB" else "eNB"} w sieci ${op?.name}. Po akceptacji moderatora stacja ${tower.stationId ?: ""} będzie rozpoznawana po tym numerze.",
                         "Your phone is on this ${if (tech == "5G") "gNB" else "eNB"} of ${op?.name} now. Once a moderator accepts it, station ${tower.stationId ?: ""} is recognised by this number.",
+                        "Ваш телефон зараз на цьому ${if (tech == "5G") "gNB" else "eNB"} мережі ${op?.name}. Після схвалення модератором станція ${tower.stationId ?: ""} розпізнаватиметься за цим номером.",
                     ),
                 )
             },
@@ -360,7 +361,7 @@ internal fun CommentsTab(tower: BtmapTower) {
             onDismissRequest = { deleting = null },
             containerColor = colors.card,
             title = { Text(tr("Usunąć komentarz?", "Delete the comment?"), fontWeight = FontWeight.Bold) },
-            text = { Text(tr("Komentarz${if (c.photoUrl != null) " i zdjęcie" else ""} znikną na stałe.", "The comment${if (c.photoUrl != null) " and photo" else ""} will be gone for good.")) },
+            text = { Text(tr("Komentarz${if (c.photoUrl != null) " i zdjęcie" else ""} znikną na stałe.", "The comment${if (c.photoUrl != null) " and photo" else ""} will be gone for good.", "Коментар${if (c.photoUrl != null) " і фото" else ""} буде видалено назавжди.")) },
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null

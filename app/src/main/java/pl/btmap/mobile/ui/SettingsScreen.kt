@@ -268,7 +268,7 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
     val dbVersion by core.stations.version.collectAsStateWithLifecycle()
     val dbInfo = remember(settings.database, dbState, dbVersion) { core.stations.info(settings.database) }
     val dbSummary = when (val st = dbState) {
-        is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…")
+        is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…", "${st.source.label} · завантаження…")
         else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations", "${formatCount(it.sites)} станцій") } ?: tr("nie pobrano", "not downloaded"))
     }
     val user by rememberAccount().user.collectAsStateWithLifecycle()
@@ -281,7 +281,7 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
                 listOf(
                     entry(SettingsPage.APPEARANCE, NovaIcons.Palette, listOf(style, theme.lowercase(), language.lowercase()).joinToString(", ")),
                     entry(SettingsPage.MEASUREMENTS, NovaIcons.Gauge, tr("Co ${settings.liveRefreshMs / 1000} s, w tle oszczędnie", "Every ${settings.liveRefreshMs / 1000} s, less in the background", "Кожні ${settings.liveRefreshMs / 1000} с, у фоні економно")),
-                    entry(SettingsPage.NOTIFICATION, NovaIcons.Bell, if (settings.island) tr("Wyspa włączona", "Island on") else tr("Pasma, $notification", "Bands, $notification")),
+                    entry(SettingsPage.NOTIFICATION, NovaIcons.Bell, if (settings.island) tr("Wyspa włączona", "Island on") else tr("Pasma, $notification", "Bands, $notification", "Діапазони, $notification")),
                 ),
                 listOf(
                     entry(SettingsPage.DATABASE, NovaIcons.Database, dbSummary.replace(" · ", ", ")),
@@ -301,8 +301,8 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
         Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language", "Тема: $theme · мова: $language")) { c -> ThemeIcon(c) },
         Triple(SettingsPage.MEASUREMENTS, tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background", "Оновлення кожні ${settings.liveRefreshMs / 1000} с · у фоні економно")) { c -> LiveIcon(c) },
-        Triple(SettingsPage.NOTIFICATION, tr("Pasma, $notification", "Bands, $notification")) { c -> Icon(Icons.Outlined.Notifications, null, tint = c) },
-        Triple(SettingsPage.DATA, tr("$logSize w logu · ${core.dictionary.size} nauczonych", "$logSize in log · ${core.dictionary.size} learned")) { c -> LogIcon(c) },
+        Triple(SettingsPage.NOTIFICATION, tr("Pasma, $notification", "Bands, $notification", "Діапазони, $notification")) { c -> Icon(Icons.Outlined.Notifications, null, tint = c) },
+        Triple(SettingsPage.DATA, tr("$logSize w logu · ${core.dictionary.size} nauczonych", "$logSize in log · ${core.dictionary.size} learned", "$logSize у журналі · ${core.dictionary.size} вивчено")) { c -> LogIcon(c) },
         Triple(SettingsPage.BANDS, bandsSummary(settings)) { c -> BandLockIcon(c) },
         Triple(SettingsPage.TOOLS, toolsSummary(settings)) { c -> Icon(Icons.Outlined.Build, null, tint = c) },
         // Reads the modem's own logs (Qualcomm DIAG), which needs root.
@@ -415,7 +415,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
                             Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.displaySmall.copy(fontSize = MaterialTheme.typography.headlineLarge.fontSize), color = Btmap.colors.accent)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                tr("${formatCount(running.done)} / ${if (running.total > 0) formatCount(running.total) else "?"} stacji", "${formatCount(running.done)} / ${if (running.total > 0) formatCount(running.total) else "?"} stations"),
+                                tr("${formatCount(running.done)} / ${if (running.total > 0) formatCount(running.total) else "?"} stacji", "${formatCount(running.done)} / ${if (running.total > 0) formatCount(running.total) else "?"} stations", "${formatCount(running.done)} / ${if (running.total > 0) formatCount(running.total) else "?"} станцій"),
                                 style = MaterialTheme.typography.bodyMedium, color = Btmap.colors.muted,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
@@ -423,7 +423,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
                         Spacer(Modifier.height(8.dp))
                         Meter(fraction, Btmap.colors.accent, Modifier.fillMaxWidth(), height = 8.dp)
                         Spacer(Modifier.height(8.dp))
-                        Text(tr("${formatCount(running.cells)} komórek zapisanych", "${formatCount(running.cells)} cells saved"), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
+                        Text(tr("${formatCount(running.cells)} komórek zapisanych", "${formatCount(running.cells)} cells saved", "${formatCount(running.cells)} сот збережено"), style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
                         running.waitingUntil?.let { until -> RateLimitCountdown(until) }
                     } else {
                         if (settings.database == StationSource.BTSEARCH && info != null) {
@@ -480,7 +480,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
                     info == null -> WideButton(tr("Pobierz bazę", "Download database"), primary = true) { DatabaseWorker.runNow(context, settings) }
                     stale.isNotEmpty() -> {
                         val names = DbOperators.ALL.filter { it.mnc in stale }.joinToString(", ") { it.name }
-                        WideButton(tr("Pobierz: $names", "Download: $names"), primary = true) { DatabaseWorker.runNow(context, settings) }
+                        WideButton(tr("Pobierz: $names", "Download: $names", "Завантажити: $names"), primary = true) { DatabaseWorker.runNow(context, settings) }
                     }
                     else -> WideButton(tr("Odśwież wszystko", "Refresh all"), primary = false) { DatabaseWorker.runNow(context, settings, force = true) }
                 }
@@ -560,7 +560,7 @@ private fun DatabasePage(settings: Settings, onChange: ((Settings) -> Settings) 
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text(tr("Usunąć bazę ${settings.database.label}?", "Delete the ${settings.database.label} database?")) },
+            title = { Text(tr("Usunąć bazę ${settings.database.label}?", "Delete the ${settings.database.label} database?", "Видалити базу ${settings.database.label}?")) },
             text = { Text(tr("Stacje przestaną być rozpoznawane, dopóki baza nie zostanie pobrana ponownie.", "Stations will not be recognised until the database is downloaded again.")) },
             confirmButton = {
                 TextButton(onClick = {
@@ -675,6 +675,7 @@ private fun CustomDatabaseCard(core: BtmapCore, modifier: Modifier) {
                 info != null -> tr(
                     "${formatCount(info.sites)} stacji · ${formatCount(info.cells)} komórek · ${relativeTime(info.updatedAtMillis)}",
                     "${formatCount(info.sites)} stations · ${formatCount(info.cells)} cells · ${relativeTime(info.updatedAtMillis)}",
+                    "${formatCount(info.sites)} станцій · ${formatCount(info.cells)} сот · ${relativeTime(info.updatedAtMillis)}",
                 )
                 else -> tr("Nie wczytano", "Not imported")
             },
@@ -736,7 +737,7 @@ private fun OperatorProgressList(ops: List<OperatorProgress>) {
                     Text(op.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Crossfade(op.status, label = "opStatus") { status ->
                         when (status) {
-                            OperatorProgress.Status.DONE -> Text(tr("✓ ${formatCount(op.cells)} komórek", "✓ ${formatCount(op.cells)} cells"), style = MaterialTheme.typography.bodySmall, color = colors.good)
+                            OperatorProgress.Status.DONE -> Text(tr("✓ ${formatCount(op.cells)} komórek", "✓ ${formatCount(op.cells)} cells", "✓ ${formatCount(op.cells)} сот"), style = MaterialTheme.typography.bodySmall, color = colors.good)
                             OperatorProgress.Status.RUNNING -> Text(
                                 if (op.total > 0) "${(100 * op.done / op.total)}%" else tr("łączę…", "connecting…"),
                                 style = MaterialTheme.typography.bodySmall, color = colors.accent, fontWeight = FontWeight.SemiBold,
@@ -751,7 +752,7 @@ private fun OperatorProgressList(ops: List<OperatorProgress>) {
                     Meter(if (op.total > 0) op.done.toFloat() / op.total else 0.02f, brand, Modifier.fillMaxWidth(), height = 6.dp)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        tr("${formatCount(op.done)} / ${if (op.total > 0) formatCount(op.total) else "?"} stacji · ${formatCount(op.cells)} komórek", "${formatCount(op.done)} / ${if (op.total > 0) formatCount(op.total) else "?"} stations · ${formatCount(op.cells)} cells"),
+                        tr("${formatCount(op.done)} / ${if (op.total > 0) formatCount(op.total) else "?"} stacji · ${formatCount(op.cells)} komórek", "${formatCount(op.done)} / ${if (op.total > 0) formatCount(op.total) else "?"} stations · ${formatCount(op.cells)} cells", "${formatCount(op.done)} / ${if (op.total > 0) formatCount(op.total) else "?"} станцій · ${formatCount(op.cells)} сот"),
                         style = MaterialTheme.typography.labelSmall, color = colors.muted,
                     )
                 }
@@ -929,8 +930,8 @@ private fun relativeFuture(millis: Long): String {
     val hours = (millis - System.currentTimeMillis()) / 3_600_000
     return when {
         hours <= 0 -> tr("wkrótce", "soon")
-        hours < 24 -> tr("za $hours godz.", "in $hours h")
-        else -> tr("za ${(hours + 12) / 24} dni", "in ${(hours + 12) / 24} days")
+        hours < 24 -> tr("za $hours godz.", "in $hours h", "через $hours год")
+        else -> tr("za ${(hours + 12) / 24} dni", "in ${(hours + 12) / 24} days", "через ${(hours + 12) / 24} дн.")
     }
 }
 
@@ -1097,7 +1098,7 @@ private fun ModemCaptureButton() {
     var summary by remember { mutableStateOf<String?>(null) }
     val seconds = 30
     ActionButton(
-        second?.let { tr("Nagrywam… $it/$seconds s", "Recording… $it/$seconds s") } ?: tr("Nagraj logi modemu (30 s)", "Record modem logs (30 s)"),
+        second?.let { tr("Nagrywam… $it/$seconds s", "Recording… $it/$seconds s", "Запис… $it/$seconds с") } ?: tr("Nagraj logi modemu (30 s)", "Record modem logs (30 s)"),
         enabled = second == null,
     ) {
         second = 0
@@ -1286,15 +1287,15 @@ private fun BandsPage(settings: Settings, onOpenTools: () -> Unit) {
     fun apply(target: pl.btmap.mobile.tools.BandSelection, label: String) {
         val s = sim ?: return
         busy = true
-        feedback = if (mtk) BandFeedback(true, tr("Zapisuję pasma w modemie…", "Writing bands to the modem…"), tr("Potem sprawdzam, na jakim paśmie jest SIM ${s.slotIndex + 1}", "Then checking which band SIM ${s.slotIndex + 1} is on"))
-            else BandFeedback(true, tr("Wymuszam i sprawdzam…", "Locking and checking…"), tr("SIM ${s.slotIndex + 1} na chwilę przejdzie na 3G, potem przez ~30 s sprawdzam, na jakim paśmie zostaje", "SIM ${s.slotIndex + 1} will briefly switch to 3G, then for ~30 s I check which band it stays on"))
+        feedback = if (mtk) BandFeedback(true, tr("Zapisuję pasma w modemie…", "Writing bands to the modem…"), tr("Potem sprawdzam, na jakim paśmie jest SIM ${s.slotIndex + 1}", "Then checking which band SIM ${s.slotIndex + 1} is on", "Потім перевірю, у якому діапазоні SIM ${s.slotIndex + 1}"))
+            else BandFeedback(true, tr("Wymuszam i sprawdzam…", "Locking and checking…"), tr("SIM ${s.slotIndex + 1} na chwilę przejdzie na 3G, potem przez ~30 s sprawdzam, na jakim paśmie zostaje", "SIM ${s.slotIndex + 1} will briefly switch to 3G, then for ~30 s I check which band it stays on", "SIM ${s.slotIndex + 1} ненадовго перейде на 3G, потім ~30 с перевіряю, у якому діапазоні вона лишається"))
         scope.launch {
             val simLabel = "SIM ${s.slotIndex + 1} · " + Operators.displayName(s.registeredPlmn, s.networkOperatorName)
             val outcome = network.applyBands(s.slotIndex, s.subscriptionId, target)
             feedback = when (outcome) {
-                is pl.btmap.mobile.tools.BandLockOutcome.Applied -> BandFeedback(true, tr("Wymuszono pasma", "Bands locked"), tr("$simLabel · teraz ${outcome.band}", "$simLabel · now ${outcome.band}"))
-                is pl.btmap.mobile.tools.BandLockOutcome.Ignored -> BandFeedback(false, tr("Modem zignorował blokadę", "The modem ignored the lock"), tr("$simLabel · nadal ${outcome.band}. Ten telefon nie pozwala blokować pasm bez roota — użyj trybu sieci.", "$simLabel · still ${outcome.band}. This phone does not allow band locking without root — use the network mode."))
-                pl.btmap.mobile.tools.BandLockOutcome.NoService -> BandFeedback(false, tr("Brak zasięgu na wybranych pasmach", "No service on the selected bands"), tr("$simLabel · odblokuj więcej pasm", "$simLabel · unlock more bands"))
+                is pl.btmap.mobile.tools.BandLockOutcome.Applied -> BandFeedback(true, tr("Wymuszono pasma", "Bands locked"), tr("$simLabel · teraz ${outcome.band}", "$simLabel · now ${outcome.band}", "$simLabel · зараз ${outcome.band}"))
+                is pl.btmap.mobile.tools.BandLockOutcome.Ignored -> BandFeedback(false, tr("Modem zignorował blokadę", "The modem ignored the lock"), tr("$simLabel · nadal ${outcome.band}. Ten telefon nie pozwala blokować pasm bez roota — użyj trybu sieci.", "$simLabel · still ${outcome.band}. This phone does not allow band locking without root — use the network mode.", "$simLabel · досі ${outcome.band}. Цей телефон не дає блокувати діапазони без root — скористайтеся режимом мережі."))
+                pl.btmap.mobile.tools.BandLockOutcome.NoService -> BandFeedback(false, tr("Brak zasięgu na wybranych pasmach", "No service on the selected bands"), tr("$simLabel · odblokuj więcej pasm", "$simLabel · unlock more bands", "$simLabel · розблокуйте більше діапазонів"))
                 pl.btmap.mobile.tools.BandLockOutcome.Restored -> BandFeedback(true, tr("Odblokowano wszystkie pasma", "All bands unlocked"), simLabel)
                 is pl.btmap.mobile.tools.BandLockOutcome.Failed -> BandFeedback(false, tr("Nie udało się", "Failed"), outcome.message)
             }
@@ -1320,7 +1321,7 @@ private fun BandsPage(settings: Settings, onOpenTools: () -> Unit) {
             val results = sims.map { s -> network.resetBands(s.slotIndex, s.subscriptionId) to s }
             sims.forEach { store.setActive(it.slotIndex, pl.btmap.mobile.tools.BandSelection()) }
             val failed = results.filter { it.first is pl.btmap.mobile.tools.BandLockOutcome.Failed }
-            feedback = if (failed.isEmpty()) BandFeedback(true, tr("Przywrócono domyślne pasma", "Default bands restored"), tr("Wszystkie pasma odblokowane na ${sims.size} kartach SIM", "All bands unlocked on ${sims.size} SIM cards"))
+            feedback = if (failed.isEmpty()) BandFeedback(true, tr("Przywrócono domyślne pasma", "Default bands restored"), tr("Wszystkie pasma odblokowane na ${sims.size} kartach SIM", "All bands unlocked on ${sims.size} SIM cards", "Усі діапазони розблоковано, SIM-карт: ${sims.size}"))
                 else BandFeedback(false, tr("Nie udało się przywrócić pasm", "Could not restore the bands"), failed.joinToString { "SIM ${it.second.slotIndex + 1}" })
             lte = lteBands.toSet(); nr = nrBands.toSet()
             reload++
@@ -1332,14 +1333,14 @@ private fun BandsPage(settings: Settings, onOpenTools: () -> Unit) {
         val s = sim ?: return
         modeBusy = true
         if (preset == pl.btmap.mobile.tools.NetworkModePreset.NR) {
-            feedback = BandFeedback(true, tr("Szukam 5G SA…", "Looking for 5G SA…"), tr("SIM ${s.slotIndex + 1}: do 40 s. Jeśli go tu nie ma, przywrócę poprzedni tryb", "SIM ${s.slotIndex + 1}: up to 40 s. If it is not available here, I will restore the previous mode"))
+            feedback = BandFeedback(true, tr("Szukam 5G SA…", "Looking for 5G SA…"), tr("SIM ${s.slotIndex + 1}: do 40 s. Jeśli go tu nie ma, przywrócę poprzedni tryb", "SIM ${s.slotIndex + 1}: up to 40 s. If it is not available here, I will restore the previous mode", "SIM ${s.slotIndex + 1}: до 40 с. Якщо тут її немає, поверну попередній режим"))
         }
         scope.launch {
             val error = network.setMode(s.slotIndex, preset)
             val simLabel = "SIM ${s.slotIndex + 1} · " + Operators.displayName(s.registeredPlmn, s.networkOperatorName)
             feedback = if (error == null) {
                 mode = preset
-                BandFeedback(true, tr("Tryb sieci: ${preset.label}", "Network mode: ${preset.label}"), simLabel)
+                BandFeedback(true, tr("Tryb sieci: ${preset.label}", "Network mode: ${preset.label}", "Режим мережі: ${preset.label}"), simLabel)
             } else BandFeedback(false, tr("Nie udało się zmienić trybu sieci", "Could not change the network mode"), error)
             reload++
             modeBusy = false
@@ -1600,7 +1601,7 @@ private fun BandsPage(settings: Settings, onOpenTools: () -> Unit) {
     deleting?.let { preset ->
         AlertDialog(
             onDismissRequest = { deleting = null },
-            title = { Text(tr("Usunąć „${preset.name}”?", "Delete “${preset.name}”?")) },
+            title = { Text(tr("Usunąć „${preset.name}”?", "Delete “${preset.name}”?", "Видалити «${preset.name}»?")) },
             text = { Text(tr("Konfiguracja zniknie z listy. Pasma ustawione teraz w modemie się nie zmienią.", "The configuration will be removed from the list. The bands currently set in the modem will not change.")) },
             confirmButton = { TextButton(onClick = { store.deletePreset(preset.id); deleting = null }) { Text(tr("Usuń", "Delete"), color = Btmap.colors.bad) } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Anuluj", "Cancel")) } },
@@ -1957,11 +1958,12 @@ private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) ->
         tr(
             "Pomiary w promieniu ${settings.coveragePrivacyM} m od miejsca, w którym zaczynasz trasę, i od miejsc, gdzie telefon stoi dłużej niż 10 min (dom, praca), nigdy nie są wysyłane. Każdy pomiar czeka 15 min, zanim wyjdzie z telefonu, żeby koniec trasy też był chroniony.",
             "Measurements within ${settings.coveragePrivacyM} m of where a trip starts and of places where the phone stays over 10 min (home, work) are never sent. Every measurement waits 15 min before it leaves the phone, so the end of a trip is protected too.",
+            "Вимірювання в радіусі ${settings.coveragePrivacyM} м від місця, де починається поїздка, і від місць, де телефон стоїть понад 10 хв (дім, робота), ніколи не надсилаються. Кожне вимірювання чекає 15 хв, перш ніж покинути телефон, тож кінець поїздки теж захищений.",
         ),
     )
     if (places > 0) {
         Spacer(Modifier.height(8.dp))
-        ActionButton(tr("Zapomnij zapamiętane miejsca ($places)", "Forget remembered places ($places)")) {
+        ActionButton(tr("Zapomnij zapamiętane miejsca ($places)", "Forget remembered places ($places)", "Забути запам’ятовані місця ($places)")) {
             coverage.privacy.clear()
             places = 0
         }
@@ -2041,7 +2043,7 @@ private fun ServerSettings(settings: Settings, onChange: ((Settings) -> Settings
                     true to buildString {
                         append(tr("Połączono", "Connected"))
                         health.optString("version").takeIf { it.isNotEmpty() }?.let { append(" · BTMap $it") }
-                        towers?.let { append(tr(" · $it stacji", " · $it stations")) }
+                        towers?.let { append(tr(" · $it stacji", " · $it stations", " · $it станцій")) }
                     }
                 }.getOrElse { false to tr("Brak połączenia: ${it.message ?: it.javaClass.simpleName}", "No connection: ${it.message ?: it.javaClass.simpleName}", "Немає з’єднання: ${it.message ?: it.javaClass.simpleName}") }
                 checking = false
@@ -2106,7 +2108,7 @@ private fun DataSettings(core: BtmapCore, logSize: Int) {
             title = { Text(if (what == "log") tr("Wyczyścić log?", "Clear the log?") else tr("Zapomnieć nauczone komórki?", "Forget learned cells?")) },
             text = {
                 Text(
-                    if (what == "log") tr("Usunie $logSize wpisów z telefonu. Tego nie da się cofnąć.", "This removes $logSize entries from the phone. It cannot be undone.")
+                    if (what == "log") tr("Usunie $logSize wpisów z telefonu. Tego nie da się cofnąć.", "This removes $logSize entries from the phone. It cannot be undone.", "Буде видалено записів із телефону: $logSize. Це не можна скасувати.")
                     else tr("Aplikacja nauczy się ich od nowa, ale do tego czasu pasma w agregacji mogą być nieznane.", "The app will learn them again, but until then aggregation bands may be unknown."),
                 )
             },
@@ -2181,7 +2183,7 @@ private fun ModemLivePage(settings: Settings, onChange: ((Settings) -> Settings)
                     is pl.btmap.mobile.tools.DiagLive.State.Connecting -> when (st.stage) {
                         pl.btmap.mobile.tools.DiagLive.Stage.STARTING -> tr("Uruchamiam diag_socket_log…", "Starting diag_socket_log…")
                         pl.btmap.mobile.tools.DiagLive.Stage.RANGES -> tr("Połączono · pytam modem o zakres logów…", "Connected · asking the modem for log ranges…")
-                        pl.btmap.mobile.tools.DiagLive.Stage.MASK -> tr("Włączam logi PDSCH LTE i 5G (próba ${st.attempt})…", "Switching the LTE and 5G PDSCH logs on (attempt ${st.attempt})…")
+                        pl.btmap.mobile.tools.DiagLive.Stage.MASK -> tr("Włączam logi PDSCH LTE i 5G (próba ${st.attempt})…", "Switching the LTE and 5G PDSCH logs on (attempt ${st.attempt})…", "Вмикаю логи PDSCH LTE і 5G (спроба ${st.attempt})…")
                         pl.btmap.mobile.tools.DiagLive.Stage.LISTENING -> tr("Słucham…", "Listening…")
                     }
                     is pl.btmap.mobile.tools.DiagLive.State.Failed -> tr("Błąd: ", "Error: ") + st.message
@@ -2189,10 +2191,11 @@ private fun ModemLivePage(settings: Settings, onChange: ((Settings) -> Settings)
                         if (stats == null) tr(
                             "Czekam na dane · maska ${if (st.maskConfirmed) "przyjęta" else "bez potwierdzenia"} (prób ${st.maskAttempts}) · ramek ${st.frames}, PDSCH ${st.packets}",
                             "Waiting for data · mask ${if (st.maskConfirmed) "accepted" else "not confirmed"} (attempts ${st.maskAttempts}) · frames ${st.frames}, PDSCH ${st.packets}",
+                            "Очікую дані · маску ${if (st.maskConfirmed) "прийнято" else "не підтверджено"} (спроб ${st.maskAttempts}) · кадрів ${st.frames}, PDSCH ${st.packets}",
                         )
                         else {
                             val blocks = listOfNotNull(st.lte, st.nr).sumOf { it.blocksPerSecond }
-                            tr("Na żywo · ${"%.0f".format(blocks)} bloków/s", "Live · ${"%.0f".format(blocks)} blocks/s")
+                            tr("Na żywo · ${"%.0f".format(blocks)} bloków/s", "Live · ${"%.0f".format(blocks)} blocks/s", "Наживо · ${"%.0f".format(blocks)} блоків/с")
                         }
                 },
                 style = MaterialTheme.typography.bodyMedium, color = colors.muted,

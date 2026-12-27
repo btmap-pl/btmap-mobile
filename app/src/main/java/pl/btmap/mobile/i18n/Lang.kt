@@ -71,6 +71,13 @@ fun plural(n: Int, one: String, few: String, many: String, enOne: String, enMany
         else -> many
     }
 
+/** Ukrainian plural for sentences built around values: 1 and 21 сота, 2–4 соти, 5+ сот. */
+fun ukPlural(n: Int, one: String, few: String, many: String): String = when {
+    n % 10 == 1 && n % 100 != 11 -> one
+    n % 10 in 2..4 && n % 100 !in 12..14 -> few
+    else -> many
+}
+
 /** Cell history entries are stored in Polish by the core; shown translated. */
 fun translateChange(change: String): String {
     if (!Lang.english) return change
