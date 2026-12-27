@@ -4,7 +4,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0-beta.23] - 2026-12-27
 
 ### Added
 - **Coverage map by signal and by technology.** Map → Coverage can now be coloured by the network (as
@@ -47,6 +47,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - **Coverage appears at once after choosing another network or band.** Its tiles were downloaded, but
   drawn only when the map was moved.
 - The Ukrainian name of the Settings tab no longer breaks into two lines in the previous looks.
+- **Ukrainian:** about 40 sentences built around a number or a name (settings, database download, band
+  locking, log, station card) were still in English.
 - **Crash on Android 9 and 10** when GPS was switched on or off, or lost and found its satellites.
 - The notification no longer goes back to "Starting the network monitor…" each time the app is opened.
 - The map no longer draws over the screen's title.
@@ -456,6 +458,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[0.1.0-beta.23]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.21
 [0.1.0-beta.20]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.20
