@@ -482,7 +482,7 @@ private fun bandName(c: Carrier): String = c.band?.label ?: c.range?.label ?: "?
 private fun Bands(carriers: List<Carrier>, selected: Carrier?, onSelect: (Carrier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 4.dp
-        val floor = 84.dp
+        val floor = 98.dp
         val room = maxWidth - gap * (carriers.size - 1)
         val scrolls = floor * carriers.size > room
         val total = carriers.sumOf { maxOf(it.bandwidthKhz ?: 0, 1_000) }.toFloat()
@@ -490,7 +490,7 @@ private fun Bands(carriers: List<Carrier>, selected: Carrier?, onSelect: (Carrie
         Row(if (scrolls) Modifier.horizontalScroll(rememberScrollState()) else Modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
             carriers.forEachIndexed { i, c ->
                 val on = c === selected
-                val width by animateDpAsState(if (scrolls) 96.dp else floor + spare * (maxOf(c.bandwidthKhz ?: 0, 1_000) / total), tween(450, easing = NovaEase), label = "bandWidth")
+                val width by animateDpAsState(if (scrolls) 100.dp else floor + spare * (maxOf(c.bandwidthKhz ?: 0, 1_000) / total), tween(450, easing = NovaEase), label = "bandWidth")
                 val bg by animateColorAsState(if (on) tones.light else nova.card, tween(300), label = "bandBg")
                 val fg by animateColorAsState(if (on) tones.dark else nova.text, tween(300), label = "bandFg")
                 val start by animateDpAsState(if (on) 35.dp else if (i == 0) 26.dp else 12.dp, tween(400, easing = NovaEase), label = "bandStart")
@@ -500,9 +500,12 @@ private fun Bands(carriers: List<Carrier>, selected: Carrier?, onSelect: (Carrie
                         .background(bg).padding(start = if (on) 21.dp else 17.dp, end = 6.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(bandName(c), style = text(if (bandName(c).length > 4) 15.0 else 19.0, FontWeight.Bold, -0.3, 1.2), color = fg, maxLines = 1, softWrap = false)
+                    Row {
+                        Text(bandName(c), Modifier.alignByBaseline(), style = text(if (bandName(c).length > 4) 15.0 else 19.0, FontWeight.Bold, -0.3, 1.2), color = fg, maxLines = 1, softWrap = false)
+                        bandNumber(c.band)?.let { Text(it, Modifier.alignByBaseline().padding(start = 4.dp), style = text(12.5, FontWeight.Bold), color = if (on) fg else nova.muted, maxLines = 1, softWrap = false) }
+                    }
                     Text(
-                        listOfNotNull("5G".takeIf { c.rat == Rat.NR }, c.bandwidthLabel?.let { "$it MHz" }).joinToString(" ").ifEmpty { c.band?.shortName.orEmpty() },
+                        listOfNotNull("5G".takeIf { c.rat == Rat.NR }, c.bandwidthLabel?.let { "$it MHz" }).joinToString(" "),
                         style = text(13.0), color = if (on) fg else nova.muted, maxLines = 1, softWrap = false,
                     )
                 }
@@ -516,7 +519,11 @@ private data class Detail(val label: String, val value: String, val old: String?
 /** Everything that names the cell, MIMO and modulation right after its PCI. */
 @Composable
 private fun detailsOf(sim: SimState, carrier: Carrier?, cell: Cell, state: LiveState): List<Detail> {
-    val id = cell.identity
+    // The phone may name the channel and band in its list of carriers and not with the cell.
+    val id = cell.identity.let { i ->
+        if (carrier == null || carrier.rat != i.rat) i
+        else i.copy(band = i.band ?: carrier.band, channel = i.channel ?: carrier.channel, physicalId = i.physicalId ?: carrier.physicalId)
+    }
     val changed = DbChanges.of(id, state.dbCellOf(id))
     val s = cell.signal
     fun MutableList<Detail>.row(label: String, value: String?, old: String? = null) { if (value != null) add(Detail(label, value, old)) }
@@ -527,7 +534,7 @@ private fun detailsOf(sim: SimState, carrier: Carrier?, cell: Cell, state: LiveS
         row(physicalLabel(id.rat), id.physicalId?.toString(), changed.pci)
         radio.forEach { (label, value) -> row(label, value) }
         row(if (id.rat == Rat.LTE || id.rat == Rat.NR) "TAC" else "LAC", id.areaCode?.toString(), changed.area)
-        row(tr("Pasmo", "Band"), id.band?.shortName)
+        row(tr("Pasmo", "Band"), id.band?.shortName ?: carrier?.range?.label)
         row(channelLabel(id.rat), id.channel?.toString(), changed.channel)
         row(tr("Szerokość", "Width"), carrier?.bandwidthLabel?.let { "$it MHz" } ?: id.bandwidthKhz?.let(::mhz))
         row(tr("Pobieranie", "Downlink"), id.band?.downlinkMhz?.let { "%.1f MHz".format(it) })
@@ -641,7 +648,7 @@ private fun Neighbours(sims: List<SimState>, state: LiveState, settings: Setting
                     place.station?.address, listOfNotNull(node?.let { "${nodeLabel(id.rat)} $it" }, channel.takeIf { named }, id.band?.shortName).joinToString(", ").ifEmpty { null },
                 ).joinToString("") { "\n$it" },
                 Modifier.animateContentSize(tween(300, easing = NovaEase)),
-                tile = { BandTile(id.band?.label ?: "?", sim.palette.takeIf { sims.size > 1 }, generation) },
+                tile = { BandTile(id.band?.label ?: "?", sim.palette.takeIf { sims.size > 1 }, listOfNotNull(generation, bandNumber(id.band)).joinToString(" ").ifEmpty { null }) },
                 subtitleLines = if (open) 6 else 1, titleLines = if (open) 2 else 1,
                 onClick = { opened = if (open) null else key },
             ) {
@@ -696,9 +703,11 @@ private fun BothSims(sims: List<SimState>, state: LiveState, settings: Settings,
                         Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(if (c.isPrimary) 23.dp else 12.dp)).background(bg).padding(horizontal = 17.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(bandName(c), Modifier.weight(1f), style = text(16.5, FontWeight.Bold, -0.2), color = fg, maxLines = 1)
+                        Text(bandName(c), style = text(16.5, FontWeight.Bold, -0.2), color = fg, maxLines = 1)
+                        bandNumber(c.band)?.let { Text(it, Modifier.padding(start = 5.dp), style = text(12.5, FontWeight.Bold), color = if (c.isPrimary) fg else nova.muted, maxLines = 1) }
+                        Spacer(Modifier.weight(1f))
                         Text(
-                            listOfNotNull("5G".takeIf { c.rat == Rat.NR }, c.bandwidthLabel?.let { "$it MHz" }).joinToString(" "),
+                            listOfNotNull("5G".takeIf { c.rat == Rat.NR && c.band == null }, c.bandwidthLabel?.let { "$it MHz" }).joinToString(" "),
                             style = text(13.0), color = if (c.isPrimary) fg else nova.muted, maxLines = 1,
                         )
                     }

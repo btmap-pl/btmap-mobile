@@ -17,6 +17,9 @@ import android.view.WindowManager
 import pl.btmap.mobile.MainActivity
 import kotlin.math.abs
 
+/** How the user wants the island: [flash] on a band change, [below] the status bar, [large]. */
+data class IslandLook(val flash: Boolean, val below: Boolean, val large: Boolean)
+
 /**
  * Keeps [IslandView] on top of other apps while BTMap works in the background. Gone in landscape and
  * whenever the app in front hides the status bar (films, games). Main thread only.
@@ -26,14 +29,19 @@ class IslandOverlay(private val context: Context) {
     private var view: IslandView? = null
     private var bands: Map<Int, Pair<String, String?>> = emptyMap()
 
-    fun show(content: IslandContent, flash: Boolean) {
+    private var look: IslandLook? = null
+
+    fun show(content: IslandContent, look: IslandLook) {
         if (content.sims.isEmpty()) return hide()
-        val v = view ?: attach(content) ?: return
+        // Another place or size: a new window.
+        if (this.look?.let { it.below != look.below || it.large != look.large } == true) hide()
+        this.look = look
+        val v = view ?: attach(content, look) ?: return
         v.content = content
         // A band that changed within the same network; nothing to say when one of them is unknown.
         content.sims.forEach { sim ->
             val (operator, before) = bands[sim.slot] ?: return@forEach
-            if (flash && operator == sim.operator && before != null && sim.band != null && before != sim.band) v.flash(sim, before, sim.band)
+            if (look.flash && operator == sim.operator && before != null && sim.band != null && before != sim.band) v.flash(sim, before, sim.band)
         }
         bands = content.sims.associate { it.slot to (it.operator to it.band) }
     }
@@ -46,14 +54,18 @@ class IslandOverlay(private val context: Context) {
 
     @SuppressLint("ClickableViewAccessibility")
     @Suppress("DEPRECATION")
-    private fun attach(content: IslandContent): IslandView? {
+    private fun attach(content: IslandContent, look: IslandLook): IslandView? {
         val d = context.resources.displayMetrics.density
-        val camera = camera()
+        val camera = if (look.below) null else camera()
         val v = IslandView(context).apply {
             this.content = content
-            gap = if (camera != null) camera.width() + (8 * d).toInt() else (12 * d).toInt()
-            // Without a camera to hold, it stays within the status bar and covers nothing below it.
-            if (camera == null) statusBar().takeIf { it > 0 }?.let { tall = (it - 2 * d).toInt().coerceIn((21 * d).toInt(), (IslandView.HEIGHT_DP * d).toInt()) }
+            large = look.large
+            holdsCamera = camera != null
+            gap = if (camera != null) camera.width() + (6 * d).toInt() else (10 * d).toInt()
+            // High enough to hold the camera, when it is there.
+            if (camera != null) tall = maxOf(tall, minOf(camera.width() + (4 * d).toInt(), (IslandView.LARGE_DP * d).toInt()))
+            // In the status bar without a camera to hold, it covers nothing below the bar.
+            else if (!look.below) statusBar().takeIf { it > 0 }?.let { tall = (it - 2 * d).toInt().coerceIn((21 * d).toInt(), tall) }
             setOnClickListener {
                 runCatching { context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
             }
@@ -69,7 +81,11 @@ class IslandOverlay(private val context: Context) {
             title = "BTMap"
             if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             x = camera?.let { it.centerX() - screen.x / 2 } ?: 0
-            y = camera?.let { (it.centerY() - IslandView.HEIGHT_DP * d / 2).toInt().coerceAtLeast((2 * d).toInt()) } ?: d.toInt()
+            y = when {
+                look.below -> maxOf(statusBar(), (24 * d).toInt()) + (3 * d).toInt()
+                camera != null -> (camera.centerY() - v.tall / 2).coerceAtLeast((2 * d).toInt())
+                else -> d.toInt()
+            }
         }
         fun visible(bars: Boolean) {
             val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE

@@ -51,5 +51,15 @@ object Countries {
         lat in b.south..b.north && lng in b.west..b.east && insideBorders(c, lat, lng)
     }?.key
 
+    /**
+     * Whether a phone on a network of [mcc] can be at this place: its country's box with half a degree
+     * around it, as btmap.pl checks measurements. Null for a country BTMap does not know.
+     */
+    fun fits(mcc: String?, lat: Double, lng: Double): Boolean? = byMcc(mcc)?.let(BOXES::getValue)?.let { b ->
+        lat in b.south - EDGE..b.north + EDGE && lng in b.west - EDGE..b.east + EDGE
+    }
+
+    private const val EDGE = 0.5
+
     fun byMcc(mcc: String?): Country? = Country.entries.firstOrNull { it.mcc == mcc }
 }

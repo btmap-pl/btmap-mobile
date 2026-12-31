@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import pl.btmap.core.telephony.NrServing
 import pl.btmap.modem.qualcomm.DiagCommands
 import pl.btmap.modem.qualcomm.DownlinkStats
 import pl.btmap.modem.qualcomm.DownlinkWindow
@@ -61,6 +62,17 @@ object DiagLive {
     private val _state = MutableStateFlow<State>(State.Off)
     val state: StateFlow<State> = _state.asStateFlow()
     private var job: Job? = null
+
+    /** 5G carriers with data in the last seconds: when each was last heard. */
+    private val nrHeard = java.util.concurrent.ConcurrentHashMap<NrServing, Long>()
+
+    /** 5G carriers the phone receives data on now; empty while no screen reads the modem. */
+    fun servingNr(): List<NrServing> {
+        val since = System.currentTimeMillis() - NR_HOLD_MS
+        return nrHeard.filterValues { it >= since }.keys.toList()
+    }
+
+    private const val NR_HOLD_MS = 10_000L
 
     private var holders = 0
 
@@ -135,7 +147,14 @@ object DiagLive {
                             }
                             NrPdsch.CODE -> {
                                 packets++
-                                DiagCommands.logPayload(f)?.let { nrWindow.add(NrPdsch.decode(it)) }
+                                DiagCommands.logPayload(f)?.let { payload ->
+                                    val blocks = NrPdsch.decode(payload)
+                                    nrWindow.add(blocks)
+                                    val now = System.currentTimeMillis()
+                                    // A repeated block may still come from the cell just left.
+                                    blocks.forEach { b -> if (b.rv == 0 && b.channel != null && b.physicalId != null) nrHeard[NrServing(b.channel!!, b.physicalId!!)] = now }
+                                    if (nrHeard.size > 50) nrHeard.values.removeIf { it < now - NR_HOLD_MS }
+                                }
                             }
                         }
                     }

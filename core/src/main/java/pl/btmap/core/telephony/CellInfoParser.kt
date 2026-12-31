@@ -96,32 +96,36 @@ internal object CellInfoParser {
 
     @androidx.annotation.RequiresApi(29)
     private fun nr(info: CellInfoNr): Cell {
-        val id = info.cellIdentity as CellIdentityNr
         val s = info.cellSignalStrength as CellSignalStrengthNr
+        val taMicros = if (Build.VERSION.SDK_INT >= 34) s.timingAdvanceMicros.orNull() else null
+        return Cell(
+            identity = nrIdentity(info.cellIdentity as CellIdentityNr),
+            signal = nrSignal(s, taMicros),
+            role = role(info),
+            taDistanceMeters = CellMath.nrTaMeters(taMicros),
+            timestampNanos = stamp(info),
+        )
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    fun nrIdentity(id: CellIdentityNr): CellIdentity {
         // 2^28-1 is a further "unknown" value some modems use (shows as gNB 65535:4095).
         val nci = id.nci.orNullBelow(68_719_476_735L)?.takeIf { it > 0 && it != 268_435_455L }
         val plmn = Plmn.of(id.mccString, id.mncString)
         val split = nci?.let { CellMath.splitNci(it, plmn) }
         val arfcn = id.nrarfcn.orNull()
         val reportedBands = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) id.bands else null
-        val taMicros = if (Build.VERSION.SDK_INT >= 34) s.timingAdvanceMicros.orNull() else null
-        return Cell(
-            identity = CellIdentity(
-                rat = Rat.NR,
-                plmn = plmn,
-                cid = nci,
-                nodeId = split?.first,
-                localCellId = split?.second,
-                areaCode = id.tac.orNullBelow(16_777_215)?.takeIf { it != 65_535 },
-                physicalId = id.pci.orNull(),
-                channel = arfcn,
-                band = Bands.nr(arfcn, reportedBands),
-                operatorAlpha = id.operatorAlphaLong?.toString(),
-            ),
-            signal = nrSignal(s, taMicros),
-            role = role(info),
-            taDistanceMeters = CellMath.nrTaMeters(taMicros),
-            timestampNanos = stamp(info),
+        return CellIdentity(
+            rat = Rat.NR,
+            plmn = plmn,
+            cid = nci,
+            nodeId = split?.first,
+            localCellId = split?.second,
+            areaCode = id.tac.orNullBelow(16_777_215)?.takeIf { it != 65_535 },
+            physicalId = id.pci.orNull(),
+            channel = arfcn,
+            band = Bands.nr(arfcn, reportedBands),
+            operatorAlpha = id.operatorAlphaLong?.toString(),
         )
     }
 

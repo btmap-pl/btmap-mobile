@@ -36,6 +36,12 @@ data class Settings(
     val islandSignal: Boolean = false,
     /** The island says so for a moment when the band changes. */
     val islandFlash: Boolean = true,
+    /** Band numbers (B3, n78) on the island instead of megahertz. */
+    val islandNumbers: Boolean = false,
+    /** The island under the status bar instead of around the camera, where the phone's own icons may be in the way. */
+    val islandBelow: Boolean = false,
+    /** The island as large as it was before beta 24. */
+    val islandLarge: Boolean = false,
     /** Show neighbour cells on the Live screen. */
     val showNeighbours: Boolean = true,
     /** Measure MIMO and modulation while the Live screen is open and show them with the band. */
@@ -129,6 +135,9 @@ class SettingsStore(context: Context) {
             islandSim = prefs.getInt("islandSim", d.islandSim),
             islandSignal = prefs.getBoolean("islandSignal", d.islandSignal),
             islandFlash = prefs.getBoolean("islandFlash", d.islandFlash),
+            islandNumbers = prefs.getBoolean("islandNumbers", d.islandNumbers),
+            islandBelow = prefs.getBoolean("islandBelow", d.islandBelow),
+            islandLarge = prefs.getBoolean("islandLarge", d.islandLarge),
             showNeighbours = prefs.getBoolean("showNeighbours", d.showNeighbours),
             showMimo = prefs.getBoolean("showMimo", d.showMimo),
             liveSlot = if (prefs.contains("liveSlot")) prefs.getInt("liveSlot", 0) else null,
@@ -166,6 +175,9 @@ class SettingsStore(context: Context) {
             .putInt("islandSim", s.islandSim)
             .putBoolean("islandSignal", s.islandSignal)
             .putBoolean("islandFlash", s.islandFlash)
+            .putBoolean("islandNumbers", s.islandNumbers)
+            .putBoolean("islandBelow", s.islandBelow)
+            .putBoolean("islandLarge", s.islandLarge)
             .putBoolean("showNeighbours", s.showNeighbours)
             .putBoolean("showMimo", s.showMimo)
             .putString("database", s.database.name)

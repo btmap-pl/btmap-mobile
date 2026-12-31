@@ -1842,12 +1842,21 @@ private fun ModemAccess(core: BtmapCore) {
 
 @Composable
 private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
-    val pending = (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).core.coverage.pending
+    val coverage = (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).core.coverage
+    val pending = coverage.pending
+    val refused = coverage.refused
     ToggleRow(
         tr("Mapa zasięgu", "Coverage map"),
         if (settings.coverageConsent == true) tr("Wysyłam anonimowe pomiary · w kolejce: $pending", "Sending anonymous measurements · queued: $pending", "Надсилаю анонімні вимірювання · у черзі: $pending") else tr("Udostępniaj anonimowe pomiary do wspólnej mapy", "Share anonymous measurements for the shared map"),
         settings.coverageConsent == true,
     ) { on -> onChange { it.copy(coverageConsent = on) } }
+    if (settings.coverageConsent == true && refused > 0) Hint(
+        tr(
+            "Ostatnio btmap.pl nie przyjął $refused pomiarów. Zwykle znaczy to, że GPS pokazywał inny kraj.",
+            "btmap.pl did not take $refused measurements last time. Usually GPS was showing another country.",
+            "Востаннє btmap.pl не прийняв вимірювань: $refused. Зазвичай це означає, що GPS показував іншу країну.",
+        ),
+    )
     if (settings.coverageConsent == true) CoverageSharingSettings(settings, onChange)
     ToggleRow(
         tr("Trasa przy wyłączonym ekranie", "Route with the screen off"),

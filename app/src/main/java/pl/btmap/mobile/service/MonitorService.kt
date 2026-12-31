@@ -113,7 +113,7 @@ class MonitorService : Service() {
             }
             scope.launch(Dispatchers.Main) {
                 combine(core.samples, (application as BtmapApp).settings.settings, uiShown) { state, settings, shown ->
-                    if (settings.island && !shown && Island.kind(this@MonitorService) == Island.Kind.OVERLAY) Island.of(state, settings) to settings.islandFlash else null
+                    if (settings.island && !shown && Island.kind(this@MonitorService) == Island.Kind.OVERLAY) Island.of(state, settings) to IslandLook(settings.islandFlash, settings.islandBelow, settings.islandLarge) else null
                 }
                     .distinctUntilChanged()
                     .collect { if (it == null) island.hide() else island.show(it.first, it.second) }

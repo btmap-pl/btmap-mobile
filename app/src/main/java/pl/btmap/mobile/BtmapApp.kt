@@ -46,12 +46,16 @@ class BtmapApp : Application() {
     val bands: BandStore by lazy { BandStore(this, core, scope) }
     val network: NetworkControl by lazy { NetworkControl(this, shizuku, core) }
     val core: BtmapCore by lazy {
-        BtmapCore(this, settings.settings.value.apiBaseUrl, modemCells = ModemMeter::cellsOf).also(::applySettings)
+        BtmapCore(this, settings.settings.value.apiBaseUrl, modemCells = ModemMeter::cellsOf, servingNr = ::servingNr).also(::applySettings)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Keeps the core in sync with settings that affect it. */
+    /** The modem's log does not name the SIM: 5G data belongs to the one used for data. */
+    private fun servingNr(slot: Int) =
+        if (slot == android.telephony.SubscriptionManager.getSlotIndex(android.telephony.SubscriptionManager.getDefaultDataSubscriptionId())) pl.btmap.mobile.tools.DiagLive.servingNr() else emptyList()
+
     private fun applySettings(core: BtmapCore) {
         // Coverage uploads from the running app (MIUI often holds back background jobs), at the
         // interval chosen in the settings, over mobile data only when that is allowed.

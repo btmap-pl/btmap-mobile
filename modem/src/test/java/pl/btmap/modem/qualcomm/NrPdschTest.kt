@@ -27,6 +27,13 @@ class NrPdschTest {
     }
 
     @Test
+    fun `every block says which carrier it came on`() {
+        assertEquals(setOf(426_970 to 236), blocks.map { it.channel to it.physicalId }.toSet())
+        // 2134.85 MHz: the 2100 MHz 5G that Digi has, 52 PRB = 10 MHz.
+        assertEquals("n1", pl.btmap.core.radio.Bands.nr(426_970)?.shortName)
+    }
+
+    @Test
     fun `one layer block matches the 3gpp tbs calculation`() {
         val b = NrPdsch.decode(DiagCommands.logPayload(frames[56])!!)[1]
         assertEquals(19, b.mcs)

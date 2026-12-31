@@ -197,7 +197,7 @@ private fun CellRow(
     NovaRow(
         index, count, station?.let { StationName.of(it.address).title } ?: node ?: pci ?: "—",
         listOfNotNull(node.takeIf { station != null }, pci, matchNote(state.matchOf(e)), tr("inny PCI niż w bazie", "PCI differs from the database").takeIf { changed }).joinToString(", "),
-        modifier, tile = { BandTile(id.band?.label ?: "?", paletteOf(e.plmn), if (id.rat == Rat.NR) "5G" else if (id.rat != Rat.LTE) id.rat.generation else null) },
+        modifier, tile = { BandTile(id.band?.label ?: "?", paletteOf(e.plmn), listOfNotNull(if (id.rat == Rat.NR) "5G" else id.rat.generation.takeIf { id.rat != Rat.LTE }, bandNumber(id.band)).joinToString(" ").ifEmpty { null }) },
         onClick = { onOpen(e) },
     ) {
         SignalBars(e.bestDbm, Modifier.padding(start = 10.dp))

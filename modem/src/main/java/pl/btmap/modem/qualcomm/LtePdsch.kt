@@ -18,6 +18,9 @@ data class PdschBlock(
     val rbs: Int,
     /** Bits per symbol: 2 QPSK, 4 16QAM, 6 64QAM, 8 256QAM. */
     val modulation: Int,
+    /** NR-ARFCN and PCI of the carrier it came on (5G only). */
+    val channel: Int? = null,
+    val physicalId: Int? = null,
 )
 
 /**

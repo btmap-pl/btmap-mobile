@@ -136,7 +136,7 @@ object CarrierResolver {
         id.rat == pc.rat && id.channel != null && id.band != null &&
             (pc.range == null || id.band in pc.range) && (pc.bandwidthKhz == null || fits(id.band, pc.bandwidthKhz))
 
-    private fun bandOf(pc: PhysicalChannel): Band? {
+    fun bandOf(pc: PhysicalChannel): Band? {
         val reported = pc.band?.let { intArrayOf(it) }
         val fromChannel = when (pc.rat) {
             Rat.LTE -> Bands.lte(pc.channel, reported)

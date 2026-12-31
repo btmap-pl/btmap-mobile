@@ -61,6 +61,8 @@ data class LiveState(
     val dbCells: Map<pl.btmap.core.stations.DbCellKey, List<pl.btmap.core.stations.StationDb.CellRecord>> = emptyMap(),
     /** Nodes whose last online lookup failed (no connection, timeout); retried every 30 s. */
     val failedNodes: Set<NodeKey> = emptySet(),
+    /** GPS is jammed: it says a place in another country than the network's. [fix] never comes from it then. */
+    val gpsFalse: Boolean = false,
 ) {
     /**
      * The database row that describes this cell (TAC, PCI, channel), or null if unknown. A cell id
@@ -135,12 +137,14 @@ class BtmapCore(
     refreshIntervalMs: Long = PowerMode.LIVE.cellRefreshMs,
     /** Cells of a SIM slot read from the modem's log a moment ago (see the `modem` module). */
     modemCells: (Int) -> List<Cell> = { emptyList() },
+    /** 5G carriers a SIM slot receives data on, from the modem's log. */
+    servingNr: (Int) -> List<pl.btmap.core.telephony.NrServing> = { emptyList() },
 ) {
     val dictionary = CellDictionary(File(context.filesDir, "cell-dictionary.json"))
     /** Carrier configuration straight from the modem (needs the DUMP permission granted over adb). */
     val physicalChannels = PhysicalChannelReader(context)
     @Volatile private var latestChannels: Map<Int, List<PhysicalChannel>>? = null
-    val monitor = CellMonitor(context, refreshIntervalMs, dictionary, modemCells) { latestChannels }
+    val monitor = CellMonitor(context, refreshIntervalMs, dictionary, modemCells, servingNr) { latestChannels }
     val location = LocationTracker(context)
     val api = BtmapApi(apiBaseUrl)
 
@@ -267,7 +271,9 @@ class BtmapCore(
         jobs = listOf(
             scope.launch {
                 monitor.snapshots().collect { snap ->
-                    _state.update { it.copy(snapshot = snap) }
+                    position.onNetworks(snap)
+                    // The first position may be older than the first look at the network.
+                    _state.update { s -> s.copy(snapshot = snap, fix = s.fix?.takeIf { position.possible(it.lat, it.lng) || position.accept(it) }, gpsFalse = position.gpsFalse) }
                     // Every snapshot, not just the throttled samples: no change may slip through.
                     events.record(snap, _state.value.fix)
                     if (shouldSample(snap)) {
@@ -289,9 +295,10 @@ class BtmapCore(
                         if (route) ROUTE_PROVIDERS else m.locationProviders,
                         if (route) ROUTE_INTERVAL_MS else m.locationIntervalMs,
                         if (route) ROUTE_MIN_DISTANCE_M else m.locationMinDistanceM,
+                        position::accept,
                     ).catch { /* No location permission or providers off: keep cells running. */ }
                 }.collect { fix ->
-                    _state.update { it.copy(fix = fix) }
+                    _state.update { it.copy(fix = fix, gpsFalse = position.gpsFalse) }
                     coverage.follow(fix)
                     dictionary.here = fix.lat to fix.lng
                     // The route follows the position, not only cell reports: with the screen off
@@ -330,6 +337,8 @@ class BtmapCore(
             }
         }
     }
+
+    private val position = pl.btmap.core.location.PositionCheck()
 
     private val routeGps = MutableStateFlow(true)
 

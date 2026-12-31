@@ -107,6 +107,12 @@ class ShizukuBridge(context: Context) {
         run("pm", "grant", appContext.packageName, Manifest.permission.DUMP) == 0 && hasDump
     }
 
+    /** Lets BTMap display over other apps (the island), as the switch in the phone's settings does. */
+    suspend fun allowOverlay(): Boolean = withContext(Dispatchers.IO) {
+        exec("appops", "set", appContext.packageName, "SYSTEM_ALERT_WINDOW", "allow").first == 0 &&
+            android.provider.Settings.canDrawOverlays(appContext)
+    }
+
     /**
      * Runs a command with Shizuku's (shell) identity. `Shizuku.newProcess` is not public API in
      * Shizuku 13 but is still the supported way for short commands; it is called reflectively.

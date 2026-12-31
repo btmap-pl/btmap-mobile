@@ -7,6 +7,7 @@ import org.json.JSONObject
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
 import pl.btmap.core.location.GeoFix
+import pl.btmap.core.model.NetworkMode
 import pl.btmap.core.model.Rat
 import java.io.File
 import java.net.HttpURLConnection
@@ -54,6 +55,10 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         runCatching { if (file.exists()) queue += decode(file.readText()) }
     }
 
+    /** Measurements btmap.pl did not take in the last upload that had any; they are gone, so the user is told. */
+    @Volatile var refused: Int = 0
+        private set
+
     val pending: Int get() = synchronized(lock) { queue.size }
 
     /**
@@ -84,7 +89,8 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         for (sim in state.snapshot.sims) {
             val plmn = sim.registeredPlmn ?: continue
             if (sim.isRoaming) continue
-            val lteAggregated = sim.carriers.count { it.rat == Rat.LTE } > 1
+            // What the Live screen calls 4G+, also when Android names it without listing the bands.
+            val lteAggregated = sim.mode == NetworkMode.LTE_CA || sim.carriers.count { it.rat == Rat.LTE } > 1
             for (carrier in sim.carriers) {
                 val band = carrier.band ?: continue
                 val cell = carrier.cell ?: continue
@@ -169,6 +175,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         var sent = 0
         val eligible = ready()
         var offset = 0
+        var turnedDown = 0
         while (true) {
             val batch = eligible.drop(offset).take(BATCH)
             if (batch.isEmpty()) break
@@ -185,6 +192,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                 conn.outputStream.use { it.write(JSONObject().put("samples", encode(batch)).toString().toByteArray()) }
                 val code = conn.responseCode
                 if (code !in 200..299) break
+                turnedDown += refusedIn(conn.inputStream.bufferedReader().use { it.readText() }, batch.size)
             } catch (e: Exception) {
                 break
             } finally {
@@ -194,7 +202,10 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
             offset += batch.size
             sent += batch.size
         }
-        if (sent > 0) runCatching { flush() }
+        if (sent > 0) {
+            refused = turnedDown
+            runCatching { flush() }
+        }
         sent
     }
 
@@ -228,6 +239,10 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
     }
 
     companion object {
+        /** How many of [sent] measurements the server's answer says it did not take. */
+        fun refusedIn(answer: String, sent: Int): Int =
+            runCatching { (sent - JSONObject(answer).getInt("accepted")).coerceIn(0, sent) }.getOrDefault(0)
+
         /** Same grid as the server (~100 m). */
         const val GRID_LAT = 0.001
         const val GRID_LNG = 0.0016

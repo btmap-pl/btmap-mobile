@@ -14,6 +14,9 @@ import pl.btmap.mobile.R
  * The black pill around the camera: a network on each side with its signal and band. When a band
  * changes it takes the network's colour for a moment and says from what to what.
  *
+ * The camera, when there is one, stays in the middle of the view; with one network the pill is only as long on each side
+ * as its text needs, so it leaves more of the status bar to the phone's own icons.
+ *
  * A plain view, not Compose: it lives in a window of its own for hours.
  */
 class IslandView(context: Context) : View(context) {
@@ -21,7 +24,19 @@ class IslandView(context: Context) : View(context) {
     private val bold = ResourcesCompat.getFont(context, R.font.manrope_bold)
     private val medium = ResourcesCompat.getFont(context, R.font.manrope_semibold)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13.5f * d; fontFeatureSettings = "tnum" }
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { fontFeatureSettings = "tnum" }
+
+    /** Everything in the pill is drawn this much larger or smaller. */
+    private var unit = SMALL * d
+
+    var large = false
+        set(value) {
+            field = value
+            unit = (if (value) 1f else SMALL) * d
+            words.textSize = 13.5f * unit
+            tall = ((if (value) LARGE_DP else SMALL_DP) * d).toInt()
+            requestLayout(); invalidate()
+        }
 
     var content: IslandContent? = null
         set(value) { if (field != value) { field = value; requestLayout(); invalidate() } }
@@ -30,9 +45,15 @@ class IslandView(context: Context) : View(context) {
     var gap = (30 * d).toInt()
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /** Lower on phones whose status bar is. */
-    var tall = (HEIGHT_DP * d).toInt()
+    /** The gap holds the camera and stays in the middle; without one the pill itself is centred. */
+    var holdsCamera = true
         set(value) { if (field != value) { field = value; requestLayout() } }
+
+    /** Lower on phones whose status bar is. */
+    var tall = (SMALL_DP * d).toInt()
+        set(value) { if (field != value) { field = value; requestLayout() } }
+
+    init { words.textSize = 13.5f * unit }
 
     /** Draws the camera too, for the picture in the settings. */
     var lens = false
@@ -71,8 +92,9 @@ class IslandView(context: Context) : View(context) {
 
     private fun width(text: String, name: Boolean): Float { words.typeface = if (name) bold else medium; return words.measureText(text) }
 
-    private val barsWidth = 15 * d
-    private val space = 6 * d
+    private val barsWidth get() = 15 * unit
+    private val space get() = 6 * unit
+    private val side get() = 13 * unit
 
     /** The two sides: what stands left and right of the camera. */
     private fun sides(): Pair<Float, Float> {
@@ -86,7 +108,7 @@ class IslandView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val (l, r) = sides()
-        setMeasuredDimension((2 * (maxOf(l, r) + 14 * d) + gap + 8 * d).toInt(), tall)
+        setMeasuredDimension(((if (holdsCamera) 2 * maxOf(l, r) else l + r) + 2 * side + space + gap).toInt(), tall)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -95,15 +117,18 @@ class IslandView(context: Context) : View(context) {
         val h = height.toFloat()
         val f = flash
         fill.color = ColorUtils.blendARGB(0xFF000000.toInt(), f?.sim?.base ?: 0xFF000000.toInt(), tint)
-        canvas.drawRoundRect(0f, 0f, width.toFloat(), h, h / 2, h / 2, fill)
+        val (l, r) = sides()
+        val start = if (holdsCamera) width / 2f - gap / 2f - space / 2 - l - side else 0f
+        val end = if (holdsCamera) width / 2f + gap / 2f + space / 2 + r + side else width.toFloat()
+        canvas.drawRoundRect(start, 0f, end, h, h / 2, h / 2, fill)
         if (lens) {
-            fill.color = 0xFF0B0B12.toInt(); canvas.drawCircle(width / 2f, h / 2, 9 * d, fill)
-            fill.color = 0xFF1B2140.toInt(); canvas.drawCircle(width / 2f, h / 2, 4.5f * d, fill)
+            fill.color = 0xFF17171B.toInt(); canvas.drawCircle(width / 2f, h / 2, 9 * unit, fill)
+            fill.color = 0xFF2C2C33.toInt(); canvas.drawCircle(width / 2f, h / 2, 4.5f * unit, fill)
         }
         val base = h / 2 - (words.descent() + words.ascent()) / 2
-        val barsTop = h / 2 - 6.5f * d
-        val left = 14 * d
-        val right = width - 14 * d
+        val barsTop = h / 2 - 6.5f * unit
+        val left = start + side
+        val right = end - side
         fun say(text: String, x: Float, name: Boolean, color: Int): Float {
             words.typeface = if (name) bold else medium
             words.color = color
@@ -111,13 +136,13 @@ class IslandView(context: Context) : View(context) {
             return words.measureText(text)
         }
         if (f != null) {
-            IslandArt.bars(canvas, fill, left, barsTop, d, f.sim.dbm, f.sim.on, ColorUtils.setAlphaComponent(f.sim.on, 0x50))
+            IslandArt.bars(canvas, fill, left, barsTop, unit, f.sim.dbm, f.sim.on, ColorUtils.setAlphaComponent(f.sim.on, 0x50))
             say(f.sim.operator, left + barsWidth + space, true, f.sim.on)
             val change = "${f.from} › ${f.to}"
             say(change, right - width(change, true), true, f.sim.on)
             return
         }
-        IslandArt.bars(canvas, fill, left, barsTop, d, a.dbm, a.light, OFF)
+        IslandArt.bars(canvas, fill, left, barsTop, unit, a.dbm, a.light, OFF)
         val x = left + barsWidth + space
         val nameWidth = say(a.operator, x, true, a.light)
         val b = c.sims.getOrNull(1)
@@ -126,14 +151,16 @@ class IslandView(context: Context) : View(context) {
             return
         }
         say(c.value(a), x + nameWidth + space, false, QUIET)
-        IslandArt.bars(canvas, fill, right - barsWidth, barsTop, d, b.dbm, b.light, OFF)
+        IslandArt.bars(canvas, fill, right - barsWidth, barsTop, unit, b.dbm, b.light, OFF)
         val valueX = right - barsWidth - space - width(c.value(b), false)
         say(c.value(b), valueX, false, QUIET)
         say(b.operator, valueX - space - width(b.operator, true), true, b.light)
     }
 
     companion object {
-        const val HEIGHT_DP = 34
+        const val SMALL_DP = 27
+        const val LARGE_DP = 34
+        private const val SMALL = 0.84f
         private const val FLASH_MS = 2_600L
         private const val OFF = 0x4DFFFFFF
         private const val QUIET = 0xFFD5D4DE.toInt()

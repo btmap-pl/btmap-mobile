@@ -11,6 +11,8 @@ import java.nio.ByteOrder
  * header {version u32 (minor u16, major u16), 3 bytes, records u8}, then 44-byte records of
  * {slot u16, frame u16, 4 bytes, packed frame/slot u32, carrier u32, TB u32, MCS/RB u32,
  * flags u32, 16 bytes}, where
+ * - carrier u32 at +12: PCI in bits 0–9, NR-ARFCN in the 22 above (all 259 records of the recording
+ *   say PCI 236 on 426970 = 2134.85 MHz, the 2100 MHz 5G that Digi has there);
  * - TB u32 at +16: TBS in bytes in bits 5–25 (a 100 MHz carrier with 4 layers needs ~160 kB per
  *   slot; reading only 14 bits capped 5G at ~260 Mb/s);
  * - +19: MCS << 2; +20: resource blocks; +21: HARQ process << 3;
@@ -50,6 +52,8 @@ object NrPdsch {
                 mcs = mcs,
                 rbs = rbs,
                 modulation = modulation(mcs),
+                channel = b.getInt(r + 12) ushr 10,
+                physicalId = b.getInt(r + 12) and 0x3FF,
             )
         }
         return out

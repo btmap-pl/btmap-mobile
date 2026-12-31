@@ -13,6 +13,7 @@ import android.provider.Settings as AndroidSettings
 import androidx.compose.ui.graphics.toArgb
 import org.json.JSONObject
 import pl.btmap.core.LiveState
+import pl.btmap.core.model.Band
 import pl.btmap.core.model.Rat
 import pl.btmap.core.model.SimState
 import pl.btmap.core.radio.Operators
@@ -55,9 +56,12 @@ object Island {
     fun kind(context: Context): Kind = when {
         isHyperIsland(context) -> Kind.HYPER
         AndroidSettings.canDrawOverlays(context) -> Kind.OVERLAY
-        canPromote(context) -> Kind.CHIP
+        canPromote(context) && !isSamsung -> Kind.CHIP
         else -> Kind.NEEDS_PERMISSION
     }
+
+    /** Samsung says that apps may use the chip, but testers never saw one: there the app draws the island itself. */
+    private val isSamsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
 
     private var hyper: Boolean? = null
 
@@ -84,17 +88,18 @@ object Island {
     fun of(state: LiveState, settings: Settings): IslandContent {
         val all = state.snapshot.sims.filter { it.primary != null || it.issues.isNotEmpty() }
         val chosen = all.filter { settings.islandSim == -1 || it.slotIndex == settings.islandSim }.ifEmpty { all }
-        return IslandContent(chosen.take(2).map { sim(state, it) }, settings.islandSignal)
+        return IslandContent(chosen.take(2).map { sim(state, it, settings.islandNumbers) }, settings.islandSignal)
     }
 
-    private fun sim(state: LiveState, s: SimState): IslandSim {
+    private fun sim(state: LiveState, s: SimState, numbers: Boolean): IslandSim {
+        fun name(b: Band?) = b?.let { if (numbers) it.shortName else it.label }
         val p = Palettes.of(s.operator)
         val carriers = state.carriersOf(s)
         val primary = s.primary
-        val band = carriers.firstOrNull { it.rat == Rat.NR && it.band != null }?.band?.label ?: primary?.identity?.band?.label
+        val band = carriers.firstOrNull { it.rat == Rat.NR && it.band != null }?.band.let(::name) ?: name(primary?.identity?.band)
         return IslandSim(
             s.slotIndex, Operators.displayName(s.registeredPlmn ?: s.simPlmn, s.networkOperatorName), band,
-            carriers.mapNotNull { it.band?.label }.ifEmpty { listOfNotNull(band) }, if (primary == null) "" else s.mode.label,
+            carriers.mapNotNull { name(it.band) }.ifEmpty { listOfNotNull(band) }, if (primary == null) "" else s.mode.label,
             primary?.signal?.mainDbm, p.base.toArgb(), p.on.toArgb(), p.light.toArgb(),
         )
     }

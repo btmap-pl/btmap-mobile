@@ -39,21 +39,26 @@ class LocationTracker(context: Context) {
     /**
      * @param wanted providers to use, best first; disabled ones are skipped.
      * @param minIntervalMs / [minDistanceM] pace of updates (larger = less battery).
+     * @param check says whether a position can be true ([PositionCheck]). One that cannot is dropped, and a
+     *   false GPS does not keep the network position out.
      */
     @SuppressLint("MissingPermission")
     fun fixes(
         wanted: List<String> = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER),
         minIntervalMs: Long = 1_000,
         minDistanceM: Float = 0f,
+        check: (GeoFix) -> Boolean = { true },
     ): Flow<GeoFix> = callbackFlow {
         var lastGpsAt = 0L
         // Not a lambda: below Android 11 the other three have no default, and the phone calls them.
         val listener = object : LocationListener {
             override fun onLocationChanged(loc: Location) {
+                val fix = loc.toFix()
+                if (!check(fix)) return
                 val isGps = loc.provider == LocationManager.GPS_PROVIDER
                 if (isGps) lastGpsAt = loc.time
                 else if (loc.time - lastGpsAt < STALE_GPS_MS) return
-                trySend(loc.toFix())
+                trySend(fix)
             }
             @Deprecated("Called only below Android 10")
             override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
@@ -64,8 +69,9 @@ class LocationTracker(context: Context) {
             it == LocationManager.PASSIVE_PROVIDER || runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)
         }
         providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .maxByOrNull { it.time }
-            ?.let { trySend(it.toFix()) }
+            .map { it.toFix() }.filter(check)
+            .maxByOrNull { it.timeMillis }
+            ?.let { trySend(it) }
         try {
             providers.forEach { lm.requestLocationUpdates(it, minIntervalMs, minDistanceM, listener, Looper.getMainLooper()) }
         } catch (e: SecurityException) {

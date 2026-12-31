@@ -2,6 +2,7 @@ package pl.btmap.mobile.service
 
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
+import pl.btmap.core.model.Band
 import pl.btmap.core.model.Carrier
 import pl.btmap.core.model.Rat
 import pl.btmap.core.model.SimState
@@ -34,7 +35,7 @@ object NotificationText {
         return NotificationContent(title, text, lines, header)
     }
 
-    /** "Plus · 4G+ · 1800 + 900", or "Plus · Emergency calls only" without a serving cell. */
+    /** "Plus · 4G+ · 1800 B3 + 900 B8", or "Plus · Emergency calls only" without a serving cell. */
     private fun summary(state: LiveState, sim: SimState, sep: String): String {
         if (sim.primary == null) {
             val issue = sim.issues.firstOrNull { it.kind.severe } ?: sim.issues.firstOrNull()
@@ -45,10 +46,10 @@ object NotificationText {
 
     private fun operator(sim: SimState) = Operators.displayName(sim.registeredPlmn, sim.networkOperatorName)
 
-    /** "1800 + 900", "900 + 5G 3500". */
+    /** "1800 B3 + 900 B8", "900 B8 + 5G 3500 n78". */
     private fun bands(state: LiveState, sim: SimState): String {
         val carriers = state.carriersOf(sim)
-        if (carriers.isEmpty()) return sim.primary?.identity?.band?.label ?: "?"
+        if (carriers.isEmpty()) return sim.primary?.identity?.band?.let(::named) ?: "?"
         val primaryRat = carriers.first().rat
         // Carriers whose band is not known yet are left out ("1800 + ? + ?" says nothing);
         // an NSA leg still shows as "5G".
@@ -57,9 +58,12 @@ object NotificationText {
 
     private fun label(c: Carrier, primaryRat: Rat): String? {
         val nsa = c.rat == Rat.NR && primaryRat != Rat.NR
-        val band = c.band?.label ?: return if (nsa) "5G" else null
+        val band = c.band?.let(::named) ?: return if (nsa) "5G" else null
         return (if (nsa) "5G " else "") + band
     }
+
+    /** "1800 B3"; 2G has no number. */
+    private fun named(band: Band) = if (band.rat == Rat.GSM) band.label else "${band.label} ${band.shortName}"
 
     /** "eNB 141981:22", "gNB …", "RNC 1154:50875", "CI 43278". */
     private fun nodeText(rat: Rat, label: String) = when (rat) {

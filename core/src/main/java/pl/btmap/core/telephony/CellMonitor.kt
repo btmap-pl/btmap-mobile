@@ -60,6 +60,8 @@ class CellMonitor(
     val dictionary: CellDictionary = CellDictionary(),
     /** Cells of a SIM slot read from the modem's log a moment ago; none on most phones. */
     private val modemCells: (Int) -> List<Cell> = { emptyList() },
+    /** 5G carriers a SIM slot receives data on, from the modem's log; none on most phones. */
+    private val servingNr: (Int) -> List<NrServing> = { emptyList() },
     /** Latest carrier configuration from the modem per SIM slot, when readable. */
     private val physicalChannels: () -> Map<Int, List<PhysicalChannel>>? = { null },
 ) {
@@ -214,16 +216,18 @@ class CellMonitor(
             cell.copy(identity = id.copy(bandwidthKhz = bw))
         }
             .let { ModemCells.merge(it, modemCells(sub.simSlotIndex)) }
+            .let { if (dataRat == Rat.NR) withRegistration(it, inputs) else it }
         parsed.filter(Cell::isServing).forEach {
             dictionary.learn(plmn, it, trustedBandwidth = it.role == CellRole.PRIMARY && bandwidths.isNotEmpty())
         }
         // The 5G leg as the modem configured it, when readable.
-        val leg5g = physicalChannels()?.get(sub.simSlotIndex)?.firstOrNull { !it.primary && it.rat == Rat.NR }
+        val heard = if (dataRat == Rat.NR) emptyList() else servingNr(sub.simSlotIndex)
+        val modem = physicalChannels()?.get(sub.simSlotIndex)?.let { NrNaming.channels(it, heard) }
+        val leg5g = modem?.firstOrNull { !it.primary && it.rat == Rat.NR } ?: NrNaming.leg(heard)
         val enriched = parsed.map { if (it.isServing) it else dictionary.enrich(plmn, it) }
-        val cells = (if (dataRat == Rat.NR) enriched else withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn, leg5g))
+        val cells = (if (dataRat == Rat.NR) enriched else withNsaLeg(enriched, inputs.signal, inputs.display, registeredPlmn, leg5g, heard.isNotEmpty()))
             .sortedWith(compareBy<Cell>({ it.role.ordinal }, { -(it.signal.mainDbm ?: -200) }))
 
-        val modem = physicalChannels()?.get(sub.simSlotIndex)
         remember(sub.simSlotIndex, cells)
         val carriers = CarrierResolver.resolve(cells, bandwidths, plmn, dictionary, modem, recentCells(sub.simSlotIndex))
             .map { withRecentSignal(sub.simSlotIndex, it) }
@@ -396,6 +400,8 @@ class CellMonitor(
         display: Int?,
         plmn: Plmn?,
         reported: PhysicalChannel?,
+        /** The modem's log shows 5G data coming in, whatever Android says. */
+        receiving: Boolean = false,
     ): List<Cell> {
         if (cells.any { it.rat == Rat.NR && it.role != CellRole.NEIGHBOUR }) return cells
         // 5G (and its signal classes) exists from Android 10.
@@ -406,24 +412,44 @@ class CellMonitor(
             ?.let(CellInfoParser::nrSignal)?.takeIf { it.ssRsrp != null || it.csiRsrp != null }
         if (nrSignal == null) {
             // MIUI/MediaTek list the EN-DC leg as an unregistered NR cell: that measured cell is the leg.
-            if (!nsa) return cells
-            val leg = CarrierResolver.measuredLeg(cells, reported) ?: return cells
+            if (!nsa && !receiving) return cells
+            val leg = CarrierResolver.measuredLeg(cells, reported)
+                ?: return if (receiving && reported != null) cells + legCell(plmn, reported, CellSignal()) else cells
             return cells.map { if (it === leg) it.copy(role = CellRole.SECONDARY) else it }
         }
         val parsed = nrSignal
         if (!nsa && cells.none { it.role == CellRole.PRIMARY && it.rat == Rat.LTE }) return cells
         val neighbour = CarrierResolver.measuredLeg(cells, reported)
-        val leg = Cell(
-            identity = neighbour?.identity ?: CellIdentity(
-                rat = Rat.NR, plmn = plmn, cid = null, nodeId = null, localCellId = null,
-                areaCode = null, physicalId = reported?.pci, channel = reported?.channel, band = Bands.nr(reported?.channel),
-            ),
-            signal = parsed,
-            role = CellRole.SECONDARY,
-            taDistanceMeters = CellMath.nrTaMeters(parsed.timingAdvanceMicros),
-            timestampNanos = System.nanoTime(),
-        )
+        val leg = legCell(plmn, reported, parsed).let { if (neighbour == null) it else it.copy(identity = neighbour.identity) }
         return cells.filterNot { it === neighbour } + leg
+    }
+
+    /** The 5G leg as far as the carrier list describes it. */
+    private fun legCell(plmn: Plmn?, reported: PhysicalChannel?, signal: CellSignal) = Cell(
+        identity = CellIdentity(
+            rat = Rat.NR, plmn = plmn, cid = null, nodeId = null, localCellId = null, areaCode = null,
+            physicalId = reported?.pci, channel = reported?.channel, band = reported?.let(CarrierResolver::bandOf),
+        ),
+        signal = signal,
+        role = CellRole.SECONDARY,
+        taDistanceMeters = CellMath.nrTaMeters(signal.timingAdvanceMicros),
+        timestampNanos = System.nanoTime(),
+    )
+
+    /**
+     * On 5G SA some phones (Samsung) list the serving cell without its cell id, or not at all, while the
+     * network registration has it: the gNB, TAC and channel are taken from there.
+     */
+    private fun withRegistration(cells: List<Cell>, inputs: Inputs): List<Cell> {
+        if (android.os.Build.VERSION.SDK_INT < 30) return cells
+        val registered = inputs.service?.networkRegistrationInfoList?.firstNotNullOfOrNull {
+            if (it.transportType == AccessNetworkConstants.TRANSPORT_TYPE_WWAN && it.isRegistered) it.cellIdentity as? android.telephony.CellIdentityNr else null
+        }?.let(CellInfoParser::nrIdentity) ?: return cells
+        if (cells.any { it.role == CellRole.PRIMARY }) {
+            return cells.map { if (it.role == CellRole.PRIMARY && it.rat == Rat.NR) it.copy(identity = NrNaming.complete(it.identity, registered)) else it }
+        }
+        val signal = inputs.signal?.getCellSignalStrengths(CellSignalStrengthNr::class.java)?.firstOrNull()?.let(CellInfoParser::nrSignal) ?: return cells
+        return listOf(Cell(registered, signal, CellRole.PRIMARY, CellMath.nrTaMeters(signal.timingAdvanceMicros), System.nanoTime())) + cells
     }
 
     private fun networkMode(cells: List<Cell>, display: Int?, bandwidths: List<Int>, dataRat: Rat?): NetworkMode =

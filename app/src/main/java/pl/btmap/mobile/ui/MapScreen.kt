@@ -401,6 +401,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NovaSwitch(MapMode.entries.map { it to if (it == MapMode.STATIONS) tr("Stacje", "Stations") else it.label }, mode, { mode = it })
+            if (state.gpsFalse) MapNote(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
             if (mode == MapMode.COVERAGE) {
                 CoverageChips(networks, operator, { operator = it; layerKey = "" }, layers[operator].orEmpty().map { "${it.tech}|${it.band}" to "${it.tech} ${it.band}" }, layerKey, legend.keys, style, ::colourBy) { layerKey = it }
             } else {
@@ -515,6 +516,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 if (trip != null && !routeTouched) Hint(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
             }
 
+            if (state.gpsFalse) Hint(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
             // Out of the way while a point's card is open: small screens have little map left.
             if (mode == MapMode.STATIONS && localLabel != null && point == null) {
                 SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
@@ -1290,3 +1292,8 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
         return false
     }
 }
+
+/** Said while GPS is jammed; [placed]: the phone still knows its place from the network and Wi-Fi. */
+private fun gpsFalseText(placed: Boolean): String =
+    if (placed) tr("GPS pokazuje inny kraj niż sieć, pewnie jest zakłócany. Położenie podaje sieć i Wi-Fi.", "GPS shows another country than the network, it is probably jammed. The position comes from the network and Wi-Fi.")
+    else tr("GPS pokazuje inny kraj niż sieć, pewnie jest zakłócany. Włącz w telefonie dokładność lokalizacji, wtedy położenie poda sieć i Wi-Fi.", "GPS shows another country than the network, it is probably jammed. Turn on location accuracy in the phone's settings, then the network and Wi-Fi will give the position.")

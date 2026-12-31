@@ -33,11 +33,11 @@ class CoverageRecorderTest {
         return Carrier(Rat.LTE, primary, id.band, earfcn, 1, 20_000, CarrierSource.REPORTED, cell, id, age)
     }
 
-    private fun state(accuracy: Float, vararg carriers: Carrier, lat: Double = 52.4192, lng: Double = 21.3044) = LiveState(
+    private fun state(accuracy: Float, vararg carriers: Carrier, lat: Double = 52.4192, lng: Double = 21.3044, mode: NetworkMode = NetworkMode.LTE) = LiveState(
         snapshot = NetworkSnapshot(
             listOf(
                 SimState(
-                    1, 0, "Plus", plus, plus, null, "Plus", NetworkMode.LTE_CA, false, true,
+                    1, 0, "Plus", plus, plus, null, "Plus", mode, false, true,
                     emptyList(), emptyList(), carriers.toList(), updatedAtMillis = 0,
                 ),
             ),
@@ -75,6 +75,20 @@ class CoverageRecorderTest {
         val saved = org.json.JSONArray(f.readText())
         assertEquals(listOf(false, true, true), (0 until saved.length()).map { saved.getJSONObject(it).optBoolean("ca") })
         assertEquals(3, CoverageRecorder(f).pending)
+    }
+
+    @Test
+    fun `4G+ counts also when Android does not list the second band`() {
+        val f = tmp.newFile("q.json")
+        CoverageRecorder(f).noPrivacy().apply { record(state(10f, carrier(1355, -100, true), mode = NetworkMode.LTE_CA)); flush() }
+        assertEquals(true, org.json.JSONArray(f.readText()).getJSONObject(0).getBoolean("ca"))
+    }
+
+    @Test
+    fun `measurements the server turned down are counted`() {
+        assertEquals(12, CoverageRecorder.refusedIn("{\"accepted\":0}", 12))
+        assertEquals(0, CoverageRecorder.refusedIn("{\"accepted\":12}", 12))
+        assertEquals(0, CoverageRecorder.refusedIn("<html>", 12))
     }
 
     @Test

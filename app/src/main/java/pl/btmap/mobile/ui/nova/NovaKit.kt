@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import pl.btmap.core.model.Band
+import pl.btmap.core.model.Rat
 import pl.btmap.mobile.ui.pressScale
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.theme.Manrope
@@ -216,6 +218,9 @@ internal fun BandTile(label: String, palette: Palette? = null, note: String? = n
         Text(label, style = text(if (label.length > 4) 12.0 else 16.0, FontWeight.Bold, line = 1.15), color = fg, maxLines = 1)
     }
 }
+
+/** "B3", "n78" beside the megahertz; 2G has only those. */
+internal fun bandNumber(band: Band?): String? = band?.takeIf { it.rat != Rat.GSM }?.shortName
 
 @Composable
 internal fun IconTile(icon: ImageVector) {
