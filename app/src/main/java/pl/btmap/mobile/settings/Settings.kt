@@ -62,6 +62,10 @@ data class Settings(
     val rootEnabled: Boolean = false,
     /** With root: modem figures (MCS, BLER, Mb/s) as a card on the Live screen. */
     val modemOnLive: Boolean = true,
+    /** The risks of locking cells were read and taken. */
+    val cellLockAccepted: Boolean = false,
+    /** A cell lock comes off by itself when the phone loses service with it. */
+    val cellLockRelease: Boolean = true,
     /** Record the route with GPS while the screen is off too (more battery, no gaps). */
     val routeScreenOff: Boolean = true,
     /** Sharing coverage measurements: null = not asked yet. */
@@ -150,6 +154,8 @@ class SettingsStore(context: Context) {
             shizukuEnabled = prefs.getBoolean("shizukuEnabled", d.shizukuEnabled),
             rootEnabled = prefs.getBoolean("rootEnabled", d.rootEnabled),
             modemOnLive = prefs.getBoolean("modemOnLive", d.modemOnLive),
+            cellLockAccepted = prefs.getBoolean("cellLockAccepted", d.cellLockAccepted),
+            cellLockRelease = prefs.getBoolean("cellLockRelease", d.cellLockRelease),
             routeScreenOff = prefs.getBoolean("routeScreenOff", d.routeScreenOff),
             coverageConsent = if (prefs.contains("coverageConsent")) prefs.getBoolean("coverageConsent", false) else null,
             coverageMobileData = prefs.getBoolean("coverageMobileData", d.coverageMobileData),
@@ -187,6 +193,8 @@ class SettingsStore(context: Context) {
             .putBoolean("shizukuEnabled", s.shizukuEnabled)
             .putBoolean("rootEnabled", s.rootEnabled)
             .putBoolean("modemOnLive", s.modemOnLive)
+            .putBoolean("cellLockAccepted", s.cellLockAccepted)
+            .putBoolean("cellLockRelease", s.cellLockRelease)
             .putBoolean("routeScreenOff", s.routeScreenOff)
             .putBoolean("coverageMobileData", s.coverageMobileData)
             .putInt("coveragePrivacyM", s.coveragePrivacyM)

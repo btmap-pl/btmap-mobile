@@ -147,6 +147,7 @@ private enum class SettingsPage(private val pl: String, private val en: String) 
     NOTIFICATION("Powiadomienie", "Notification"),
     DATA("Dane", "Data"),
     BANDS("Wymuszanie pasm", "Band locking"),
+    CELLS("Blokada komórek", "Cell lock"),
     TOOLS("Narzędzia", "Tools"),
     ABOUT("O aplikacji", "About");
 
@@ -177,11 +178,12 @@ fun SettingsScreen(
         },
         label = "settingsPage",
     ) { current ->
-        if (Btmap.colors.nova) NovaPage(current, settings, onChange, core, logSize, contentPadding.calculateBottomPadding()) { page = it }
+        val scroll = rememberScrollState()
+        if (Btmap.colors.nova) NovaPage(current, settings, onChange, core, logSize, contentPadding.calculateBottomPadding(), scroll) { page = it }
         else Column(
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(contentPadding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -200,9 +202,11 @@ fun SettingsScreen(
                     DatabasePage(settings, onChange, core)
                 } else if (current == SettingsPage.BANDS) {
                     BandsPage(settings) { page = SettingsPage.TOOLS }
+                } else if (current == SettingsPage.CELLS) {
+                    CellLockPage(settings, onChange, scroll) { page = SettingsPage.TOOLS }
                 } else Card(Modifier.enterAnimation(1)) {
                     when (current) {
-                        SettingsPage.ACCOUNT, SettingsPage.DATABASE, SettingsPage.BANDS -> Unit
+                        SettingsPage.ACCOUNT, SettingsPage.DATABASE, SettingsPage.BANDS, SettingsPage.CELLS -> Unit
                         SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
                         SettingsPage.MEASUREMENTS -> {
                             ModemAccess(core)
@@ -222,13 +226,13 @@ fun SettingsScreen(
 
 /** The settings in the new look: the same pages, drawn as stacks of cards. */
 @Composable
-private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settings) -> Settings) -> Unit, core: BtmapCore, logSize: Int, bottom: androidx.compose.ui.unit.Dp, open: (SettingsPage?) -> Unit) {
+private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settings) -> Settings) -> Unit, core: BtmapCore, logSize: Int, bottom: androidx.compose.ui.unit.Dp, scroll: androidx.compose.foundation.ScrollState, open: (SettingsPage?) -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val rootActive by (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
     // What scrolls away goes under the status bar, not between its icons.
     val under = pl.btmap.mobile.ui.nova.nova.background
     Column(
-        Modifier.fillMaxSize().drawWithContent { drawContent(); drawRect(under, size = size.copy(height = top.toPx())) }.verticalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = bottom),
+        Modifier.fillMaxSize().drawWithContent { drawContent(); drawRect(under, size = size.copy(height = top.toPx())) }.verticalScroll(scroll).padding(start = 8.dp, end = 8.dp, bottom = bottom),
         verticalArrangement = if (page == null) Arrangement.Top else Arrangement.spacedBy(10.dp),
     ) {
         if (page == null) {
@@ -241,6 +245,7 @@ private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settin
             SettingsPage.ACCOUNT -> AccountPage()
             SettingsPage.DATABASE -> DatabasePage(settings, onChange, core)
             SettingsPage.BANDS -> BandsPage(settings) { open(SettingsPage.TOOLS) }
+            SettingsPage.CELLS -> CellLockPage(settings, onChange, scroll) { open(SettingsPage.TOOLS) }
             SettingsPage.APPEARANCE -> NovaAppearance(settings, onChange, mimoHint(settings), rootActive)
             SettingsPage.NOTIFICATION -> { val live by core.state.collectAsStateWithLifecycle(); NovaNotification(settings, onChange, live) }
             SettingsPage.MEASUREMENTS -> { Card { ModemAccess(core) }; Card { MeasurementsPage(settings, onChange) } }
@@ -287,8 +292,9 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
                     entry(SettingsPage.DATABASE, NovaIcons.Database, dbSummary.replace(" · ", ", ")),
                     entry(SettingsPage.DATA, NovaIcons.HardDrive, tr("$logSize w logu, ${core.dictionary.size} nauczonych", "$logSize in log, ${core.dictionary.size} learned", "$logSize у журналі, ${core.dictionary.size} вивчено")),
                 ),
-                listOf(
-                    entry(SettingsPage.BANDS, NovaIcons.Lock, bandsSummary(settings).replace(" · ", ", ")),
+                listOfNotNull(
+                    entry(SettingsPage.BANDS, NovaIcons.BandLock, bandsSummary(settings).replace(" · ", ", ")),
+                    if (cellLockOffered()) entry(SettingsPage.CELLS, NovaIcons.CellLock, cellLockSummary()) else null,
                     entry(SettingsPage.TOOLS, NovaIcons.Wrench, toolsSummary(settings).replace(" · ", ", ")),
                     entry(SettingsPage.ABOUT, NovaIcons.Info, tr("Wersja ${BuildConfig.VERSION_NAME}, MIT", "Version ${BuildConfig.VERSION_NAME}, MIT", "Версія ${BuildConfig.VERSION_NAME}, MIT")),
                 ),
@@ -304,6 +310,7 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         Triple(SettingsPage.NOTIFICATION, tr("Pasma, $notification", "Bands, $notification", "Діапазони, $notification")) { c -> Icon(Icons.Outlined.Notifications, null, tint = c) },
         Triple(SettingsPage.DATA, tr("$logSize w logu · ${core.dictionary.size} nauczonych", "$logSize in log · ${core.dictionary.size} learned", "$logSize у журналі · ${core.dictionary.size} вивчено")) { c -> LogIcon(c) },
         Triple(SettingsPage.BANDS, bandsSummary(settings)) { c -> BandLockIcon(c) },
+        if (cellLockOffered()) Triple(SettingsPage.CELLS, cellLockSummary()) { c -> Icon(NovaIcons.CellLock, null, tint = c) } else null,
         Triple(SettingsPage.TOOLS, toolsSummary(settings)) { c -> Icon(Icons.Outlined.Build, null, tint = c) },
         // Reads the modem's own logs (Qualcomm DIAG), which needs root.
         Triple(SettingsPage.ABOUT, tr("Wersja ${BuildConfig.VERSION_NAME} · MIT", "Version ${BuildConfig.VERSION_NAME} · MIT", "Версія ${BuildConfig.VERSION_NAME} · MIT")) { c -> Icon(Icons.Outlined.Info, null, tint = c) },
@@ -871,7 +878,7 @@ private fun OperatorChip(op: DbOperator, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun WideButton(text: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+internal fun WideButton(text: String, primary: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
     val colors = Btmap.colors
     if (colors.nova) {
         NovaAction(text, true, primary, danger, Modifier.fillMaxWidth(), onClick)
@@ -1753,6 +1760,10 @@ private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings
         onChange { it.copy(showNeighbours = on) }
     }
     MimoToggle(settings, onChange)
+    val root by (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
+    if (root) ToggleRow(tr("Pobieranie z modemu", "Download from the modem"), tr("Mb/s, MCS i BLER na ekranie Live", "Mb/s, MCS and BLER on the Live screen"), settings.modemOnLive) { on ->
+        onChange { it.copy(modemOnLive = on) }
+    }
 }
 
 /** The phone measures on its own; this only says whether, and what it needs. */
@@ -2147,157 +2158,6 @@ private fun About() {
     DiagnosticsButton(tr("Zapisz diagnostykę", "Save diagnostics"), primary = false)
 }
 
-/** The Modem tab (root, Qualcomm): the live modem page on its own screen. */
-@Composable
-fun ModemScreen(settings: Settings, onChange: ((Settings) -> Settings) -> Unit, contentPadding: PaddingValues) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) { ModemLivePage(settings, onChange) }
-}
-
-/**
- * Live downlink figures straight from the modem's PDSCH statistics (root, Qualcomm DIAG): the
- * session runs while this page is open and stops when it is left.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ModemLivePage(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
-    val colors = Btmap.colors
-    DisposableEffect(Unit) {
-        pl.btmap.mobile.tools.DiagLive.start()
-        onDispose { pl.btmap.mobile.tools.DiagLive.stop() }
-    }
-    val state by pl.btmap.mobile.tools.DiagLive.state.collectAsStateWithLifecycle()
-    val running = state as? pl.btmap.mobile.tools.DiagLive.State.Running
-    val stats = running?.let { it.lte ?: it.nr }
-
-    Card(Modifier.enterAnimation(1)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PulseDot(
-                when (state) {
-                    is pl.btmap.mobile.tools.DiagLive.State.Running -> if (stats != null) colors.good else colors.poor
-                    is pl.btmap.mobile.tools.DiagLive.State.Failed -> colors.bad
-                    else -> colors.faint
-                },
-                active = state is pl.btmap.mobile.tools.DiagLive.State.Running,
-            )
-            Text(
-                when (val st = state) {
-                    pl.btmap.mobile.tools.DiagLive.State.Off -> tr("Zatrzymano", "Stopped")
-                    is pl.btmap.mobile.tools.DiagLive.State.Connecting -> when (st.stage) {
-                        pl.btmap.mobile.tools.DiagLive.Stage.STARTING -> tr("Uruchamiam diag_socket_log…", "Starting diag_socket_log…")
-                        pl.btmap.mobile.tools.DiagLive.Stage.RANGES -> tr("Połączono · pytam modem o zakres logów…", "Connected · asking the modem for log ranges…")
-                        pl.btmap.mobile.tools.DiagLive.Stage.MASK -> tr("Włączam logi PDSCH LTE i 5G (próba ${st.attempt})…", "Switching the LTE and 5G PDSCH logs on (attempt ${st.attempt})…", "Вмикаю логи PDSCH LTE і 5G (спроба ${st.attempt})…")
-                        pl.btmap.mobile.tools.DiagLive.Stage.LISTENING -> tr("Słucham…", "Listening…")
-                    }
-                    is pl.btmap.mobile.tools.DiagLive.State.Failed -> tr("Błąd: ", "Error: ") + st.message
-                    is pl.btmap.mobile.tools.DiagLive.State.Running ->
-                        if (stats == null) tr(
-                            "Czekam na dane · maska ${if (st.maskConfirmed) "przyjęta" else "bez potwierdzenia"} (prób ${st.maskAttempts}) · ramek ${st.frames}, PDSCH ${st.packets}",
-                            "Waiting for data · mask ${if (st.maskConfirmed) "accepted" else "not confirmed"} (attempts ${st.maskAttempts}) · frames ${st.frames}, PDSCH ${st.packets}",
-                            "Очікую дані · маску ${if (st.maskConfirmed) "прийнято" else "не підтверджено"} (спроб ${st.maskAttempts}) · кадрів ${st.frames}, PDSCH ${st.packets}",
-                        )
-                        else {
-                            val blocks = listOfNotNull(st.lte, st.nr).sumOf { it.blocksPerSecond }
-                            tr("Na żywo · ${"%.0f".format(blocks)} bloków/s", "Live · ${"%.0f".format(blocks)} blocks/s", "Наживо · ${"%.0f".format(blocks)} блоків/с")
-                        }
-                },
-                style = MaterialTheme.typography.bodyMedium, color = colors.muted,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            val total = listOfNotNull(running?.lte, running?.nr).takeIf { it.isNotEmpty() }?.sumOf { it.mbps }
-            Text(total?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-            Text(" Mb/s DL", style = MaterialTheme.typography.titleMedium, color = colors.muted, modifier = Modifier.padding(bottom = 6.dp))
-        }
-        if (running?.lte != null && running.nr != null) {
-            Text(
-                "LTE ${"%.1f".format(running.lte.mbps)} + 5G NR ${"%.1f".format(running.nr.mbps)} Mb/s",
-                style = MaterialTheme.typography.labelMedium, color = colors.muted,
-            )
-        }
-    }
-    Card(Modifier.enterAnimation(1)) {
-        Label("LTE")
-        ModemStats(running?.lte, tr("Brak danych LTE", "No LTE data"))
-    }
-    Card(Modifier.enterAnimation(1)) {
-        Label("5G NR")
-        ModemStats(running?.nr, tr("Brak danych 5G — modem nie odbiera teraz 5G (NSA lub SA)", "No 5G data — the modem is not receiving 5G right now (NSA or SA)"))
-    }
-    Card(Modifier.enterAnimation(2)) {
-        ToggleRow(
-            tr("Pokazuj na ekranie Live", "Show on the Live screen"),
-            tr("Karta z Mb/s, MCS, BLER, MIMO rank i modulacją (LTE i 5G) pod kartami SIM", "A card with Mb/s, MCS, BLER, MIMO rank and modulation (LTE and 5G) below the SIM cards"),
-            settings.modemOnLive,
-        ) { on -> onChange { it.copy(modemOnLive = on) } }
-    }
-    Hint(
-        tr(
-            "Dane prosto z logów modemu Qualcomm (DIAG): statystyki PDSCH łącza w dół LTE i 5G NR z ostatniej sekundy. MCS: średni · ostatni. MIMO rank: liczba warstw przestrzennych (do 4 przy MIMO 4×4); zależy od stacji i warunków, nie tylko od anten telefonu. Ekran działa tylko gdy jest otwarty; po wyjściu logowanie w modemie się wyłącza.",
-            "Straight from the Qualcomm modem's logs (DIAG): LTE and 5G NR downlink PDSCH statistics over the last second. MCS: average · last. MIMO rank: the number of spatial layers (up to 4 with 4×4 MIMO); it depends on the cell and conditions, not only on the phone's antennas. Runs only while open; leaving switches the modem's logging off.",
-        ),
-    )
-}
-
-/** Downlink figures of one radio (LTE or 5G NR): MCS, BLER, RBs, MIMO rank, retransmissions, modulation. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ModemStats(stats: pl.btmap.modem.qualcomm.DownlinkStats?, empty: String) {
-    val colors = Btmap.colors
-    if (stats == null) {
-        Hint(empty)
-        return
-    }
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text("%.1f".format(stats.mbps), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(" Mb/s", style = MaterialTheme.typography.titleSmall, color = colors.muted, modifier = Modifier.padding(bottom = 3.dp))
-    }
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatTile("MCS", "%.0f · %d".format(stats.mcsAvg, stats.mcsLast), Modifier.weight(1f))
-        StatTile("BLER", "%.1f%%".format(stats.bler * 100), Modifier.weight(1f))
-        StatTile("RB", "%.0f · max %d".format(stats.rbsAvg, stats.rbsMax), Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Spatial layers per block = MIMO rank (up to 4 with 4×4 MIMO).
-        StatTile("MIMO rank", "%.1f · max %d".format(stats.layersAvg, stats.layersMax), Modifier.weight(1f))
-        StatTile(tr("Retransmisje", "Retransmissions"), "%.0f%%".format(stats.retransmissions * 100), Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(8.dp))
-    Text(
-        "Rank " + (1..4).filter { (stats.layers[it] ?: 0.0) > 0 }.joinToString("  ") { "$it: ${"%.0f".format((stats.layers[it] ?: 0.0) * 100)}%" },
-        style = MaterialTheme.typography.labelSmall, color = colors.muted,
-    )
-    Spacer(Modifier.height(14.dp))
-    Text(tr("Modulacja", "Modulation"), style = MaterialTheme.typography.labelMedium, color = colors.muted)
-    Spacer(Modifier.height(6.dp))
-    val mods = listOf(2 to "QPSK", 4 to "16QAM", 6 to "64QAM", 8 to "256QAM")
-    val modColors = listOf(colors.bad, colors.poor, colors.fair, colors.good)
-    Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(colors.meterTrack)) {
-        mods.forEachIndexed { i, (q, _) ->
-            val share = stats.modulation[q] ?: 0.0
-            if (share > 0) Box(Modifier.weight(share.toFloat()).fillMaxHeight().background(modColors[i]))
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        mods.forEachIndexed { i, (q, name) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(modColors[i]))
-                Text(" $name ${"%.0f%%".format((stats.modulation[q] ?: 0.0) * 100)}", style = MaterialTheme.typography.labelSmall, color = colors.muted)
-            }
-        }
-    }
-}
-
 /**
  * Runs the modem check, saves the report to Downloads and opens the share sheet, so a tester can
  * send it straight from the phone (Messenger, e-mail…).
@@ -2333,7 +2193,7 @@ private fun DiagnosticsButton(label: String, primary: Boolean) {
 // ---- Building blocks -----------------------------------------------------------------------
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     if (Btmap.colors.nova) {
         Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Btmap.colors.card).padding(horizontal = 18.dp, vertical = 16.dp)) { content() }
         return
@@ -2350,7 +2210,7 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 }
 
 @Composable
-private fun Label(text: String) {
+internal fun Label(text: String) {
     if (Btmap.colors.nova) {
         Text(text, Modifier.padding(bottom = 9.dp), style = pl.btmap.mobile.ui.nova.text(14.0), color = Btmap.colors.muted)
         return
@@ -2359,7 +2219,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
 }
 
@@ -2372,7 +2232,7 @@ private fun StatRow(label: String, value: String) {
 }
 
 @Composable
-private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     if (Btmap.colors.nova) {
         SwitchRow(title, subtitle, checked, PaddingValues(vertical = 9.dp), onChange)
         return
@@ -2408,7 +2268,7 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChang
 
 /** Pill-shaped segmented selector with an animated selection. */
 @Composable
-private fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
     if (Btmap.colors.nova) {
         Choice(options, selected, onSelect)
         return

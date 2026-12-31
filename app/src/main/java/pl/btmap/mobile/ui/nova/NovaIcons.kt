@@ -31,14 +31,18 @@ object NovaIcons {
     val Trash2 by lazy { line("M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11L10 17M14 11L14 17") }
     val ChevronLeft by lazy { line("m15 18-6-6 6-6") }
     val ChevronRight by lazy { line("m9 18 6-6-6-6") }
-    val X by lazy { line("M18 6 6 18m6 6 12 12") }
+    val X by lazy { line("M18 6 6 18M6 6l12 12") }
     val Navigation by lazy { line("M3 11L22 2L13 21L11 13L3 11z") }
-    val RadioTower by lazy { line("M4.9 16.1C1 12.2 1 5.8 4.9 1.9M7.8 4.7a6.14 6.14 0 0 0-.8 7.5M10 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM16.2 4.8c2 2 2.26 5.11.8 7.47M19.1 1.9a9.96 9.96 0 0 1 0 14.1M9.5 18h5m8 22 4-11 4 11") }
+    val RadioTower by lazy { line("M4.9 16.1C1 12.2 1 5.8 4.9 1.9M7.8 4.7a6.14 6.14 0 0 0-.8 7.5M10 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0zM16.2 4.8c2 2 2.26 5.11.8 7.47M19.1 1.9a9.96 9.96 0 0 1 0 14.1M9.5 18h5M8 22l4-11 4 11") }
     val MapPin by lazy { line("M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0zM9 10a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z") }
     val Camera by lazy { line("M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3zM9 13a3 3 0 1 0 6 0a3 3 0 1 0 -6 0z") }
     val Link by lazy { line("M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71") }
     val Star by lazy { line("M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z") }
     val Lock by lazy { line("M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2zM7 11V7a5 5 0 0 1 10 0v4") }
+    /** BTMap's own: a padlock with the bars of the bands in it. */
+    val BandLock by lazy { line("M5.5 10h13a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-13a2.5 2.5 0 0 1-2.5-2.5v-7a2.5 2.5 0 0 1 2.5-2.5zM7.5 10V6.5a4.5 4.5 0 0 1 9 0V10M8 18.5v-1.5M12 18.5v-5M16 18.5v-3") }
+    /** BTMap's own: a padlock with a transmitter in it. */
+    val CellLock by lazy { line("M5.5 10h13a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-13a2.5 2.5 0 0 1-2.5-2.5v-7a2.5 2.5 0 0 1 2.5-2.5zM7.5 10V6.5a4.5 4.5 0 0 1 9 0V10M12 16h.01M9.1 13.9a3.6 3.6 0 0 0 0 4.2M14.9 13.9a3.6 3.6 0 0 1 0 4.2") }
     val User by lazy { line("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0z") }
     val Gauge by lazy { line("m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0") }
     val ScrollText by lazy { line("M15 12h-5M15 8h-5M19 17V5a2 2 0 0 0-2-2H4M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3") }

@@ -2,7 +2,6 @@ package pl.btmap.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +34,7 @@ import pl.btmap.mobile.ui.theme.Btmap
  * twice a second while the card is on screen.
  */
 @Composable
-fun ModemCard(modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
+fun ModemCard(modifier: Modifier = Modifier) {
     val colors = Btmap.colors
     DisposableEffect(Unit) {
         DiagLive.start()
@@ -52,11 +51,10 @@ fun ModemCard(modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
             .clip(shape)
             .background(colors.card)
             .border(1.dp, colors.cardBorder, shape)
-            .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("MODEM · DL  ›", "MODEM · DL  ›"), style = MaterialTheme.typography.labelMedium, color = colors.muted, modifier = Modifier.weight(1f))
+            Text(tr("MODEM · DL", "MODEM · DL"), style = MaterialTheme.typography.labelMedium, color = colors.muted, modifier = Modifier.weight(1f))
             PulseDot(if (hasData) colors.good else colors.faint, active = state is DiagLive.State.Running)
             Text(
                 when (state) {
@@ -72,6 +70,7 @@ fun ModemCard(modifier: Modifier = Modifier, onClick: () -> Unit = {}) {
         if (sections.isEmpty()) {
             Spacer(Modifier.height(6.dp))
             Radio("LTE", null)
+            (state as? DiagLive.State.Failed)?.let { Text(it.message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = colors.muted) }
         }
         sections.forEach { (name, stats) ->
             Spacer(Modifier.height(8.dp))

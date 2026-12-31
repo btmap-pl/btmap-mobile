@@ -59,6 +59,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // libcelllock.so is a program and not a library, so it has to be there as a file.
+    packaging { jniLibs.useLegacyPackaging = true }
     buildFeatures {
         compose = true
         buildConfig = true

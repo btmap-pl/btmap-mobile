@@ -4,6 +4,23 @@ All notable changes to BTMap Mobile are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **Cell lock for rooted Qualcomm phones (experimental, at your own risk).** Settings → Cell lock holds
+  the phone to chosen 4G and 5G cells, several at once, by channel and PCI. The app first says what can
+  go wrong: the phone can lose service, also for emergency calls, and the lock may outlast a restart
+  and the app. A new lock comes off by itself when the phone finds no service within a minute. 2G and
+  3G cells cannot be locked this way.
+
+### Changed
+- New icon for band locking.
+- The Modem tab is gone from the two older looks as well: its figures are on their Live screen, and
+  Settings → Appearance says whether to show them there.
+
+### Fixed
+- The close button of the route card and the transmitter icon were drawn broken.
+
 ## [0.1.0-beta.23] - 2026-12-27
 
 ### Added

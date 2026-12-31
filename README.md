@@ -98,7 +98,12 @@ adb shell pm grant pl.btmap.mobile android.permission.DUMP
 
 ## Building
 
-Requires JDK 17 and the Android SDK (compile SDK 35).
+Requires JDK 17, the Android SDK (compile SDK 35) and the NDK named in `modem/build.gradle.kts`,
+which compiles the small program for locking cells:
+
+```bash
+sdkmanager "ndk;30.0.16248370"
+```
 
 ```bash
 ./gradlew :core:testDebugUnitTest :modem:testDebugUnitTest :app:assembleDebug
@@ -151,6 +156,8 @@ Without these properties the release build is left unsigned.
   - `mediatek/`: recordings of MediaTek's modem logger: unpacking, records, the radio link and cells.
   - `qualcomm/`: the Qualcomm DIAG protocol and its LTE and 5G downlink records.
   - `LinkReading`, `ModemCell`: what the app gets, the same for both makers.
+  - `src/main/native/celllock.c`, `assets/celllock.sh`: locking a rooted Qualcomm phone to chosen cells.
+    Its tests run on Linux against a made-up modem: `python3 modem/src/test/native/celllock_test.py`.
 - `app/`: the application (Jetpack Compose).
   - `ui/`: Live, Map, Log and Settings screens.
   - `service/`: foreground monitoring service and notification.
@@ -164,6 +171,11 @@ Without these properties the release build is left unsigned.
   work for testers. The BTSearch database, Live, Log and the tools work normally.
 - **Band locking** uses MediaTek modem commands. On Qualcomm, Exynos and other chips it may
   only limit network scans, or have no effect.
+- **Cell lock** needs root and a Qualcomm modem, and takes 4G and 5G cells only. It is experimental:
+  the phone can lose service with it, also for emergency calls, and the lock may outlast a restart
+  and the app, so unlock before uninstalling. It sends the modem's own QMI commands and writes no
+  EFS or NV items. Which commands these are was learned from the documentation of
+  [BunnyLock](https://github.com/btsearch/bunnylock); none of its code is used.
 - Vendor ROMs (MIUI, HyperOS, One UI) may stop background work. If monitoring stops, allow
   BTMap to run without battery restrictions.
 - Secondary carrier signal depends on what the vendor exposes; some phones report only the

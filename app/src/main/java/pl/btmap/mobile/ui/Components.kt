@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import pl.btmap.core.model.Rat
+import pl.btmap.mobile.ui.nova.NovaIcons
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.i18n.tr
 
@@ -258,21 +260,6 @@ fun LiveIcon(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Speed gauge: the live modem tab. */
-@Composable
-fun ModemIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(22.dp)) {
-        val stroke = Stroke(1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        val r = size.width * 0.40f
-        val c = Offset(size.width / 2, size.height * 0.62f)
-        drawArc(color, 180f, 180f, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = stroke)
-        // Needle towards the high end.
-        val a = Math.toRadians(-40.0)
-        drawLine(color, c, Offset(c.x + (r * 0.8f * Math.cos(a)).toFloat(), c.y + (r * 0.8f * Math.sin(a)).toFloat()), strokeWidth = stroke.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawCircle(color, radius = 2.dp.toPx(), center = c)
-    }
-}
-
 @Composable
 fun LogIcon(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier.size(22.dp)) {
@@ -423,39 +410,9 @@ fun DatabaseIcon(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** Signal bars with a small padlock: band locking. */
+/** Band locking. */
 @Composable
-fun BandLockIcon(color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(22.dp)) {
-        val w = size.width
-        val h = size.height
-        val bar = w * 0.13f
-        val gap = w * 0.07f
-        // Four rising bars on the left.
-        for (i in 0..3) {
-            val bh = h * (0.28f + i * 0.17f)
-            drawRoundRect(
-                color,
-                topLeft = Offset(w * 0.04f + i * (bar + gap), h * 0.92f - bh),
-                size = Size(bar, bh),
-                cornerRadius = CornerRadius(1.5.dp.toPx()),
-            )
-        }
-        // Padlock bottom right.
-        val lockW = w * 0.38f
-        val lockH = h * 0.30f
-        val left = w - lockW
-        val top = h - lockH
-        drawRoundRect(color, topLeft = Offset(left, top), size = Size(lockW, lockH), cornerRadius = CornerRadius(2.dp.toPx()))
-        val shackleR = lockW * 0.30f
-        drawArc(
-            color, 180f, 180f, false,
-            topLeft = Offset(left + lockW / 2 - shackleR, top - shackleR),
-            size = Size(shackleR * 2, shackleR * 2),
-            style = Stroke(1.6.dp.toPx()),
-        )
-    }
-}
+fun BandLockIcon(color: Color, modifier: Modifier = Modifier) = Icon(NovaIcons.BandLock, null, modifier.size(24.dp), tint = color)
 
 /** Folded map with a pin: map tab. */
 @Composable

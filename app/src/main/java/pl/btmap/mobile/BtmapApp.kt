@@ -45,6 +45,10 @@ class BtmapApp : Application() {
     val shizuku: ShizukuBridge by lazy { ShizukuBridge(this) }
     val bands: BandStore by lazy { BandStore(this, core, scope) }
     val network: NetworkControl by lazy { NetworkControl(this, shizuku, core) }
+    /** Holding a rooted Qualcomm phone to chosen cells. */
+    val cellLock: pl.btmap.mobile.tools.CellLockControl by lazy {
+        pl.btmap.mobile.tools.CellLockControl(this, core, scope) { settings.settings.value.cellLockRelease }
+    }
     val core: BtmapCore by lazy {
         BtmapCore(this, settings.settings.value.apiBaseUrl, modemCells = ModemMeter::cellsOf, servingNr = ::servingNr).also(::applySettings)
     }
@@ -136,6 +140,7 @@ class BtmapApp : Application() {
         scope.launch {
             settings.settings.map { it.rootEnabled }.distinctUntilChanged().collect { on ->
                 if (on) shizuku.enableRoot() else shizuku.disableRoot()
+                if (on && shizuku.rootActive.value) cellLock.resume()
             }
         }
         scope.launch {

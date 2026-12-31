@@ -513,18 +513,18 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                     onNewer = { pickTrip((tripIndex - 1).coerceAtLeast(0)) },
                     onMenu = { showTrack = true; showTrips = true },
                 )
-                if (trip != null && !routeTouched) Hint(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
+                if (trip != null && !routeTouched) MapHint(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
             }
 
-            if (state.gpsFalse) Hint(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
+            if (state.gpsFalse) MapHint(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
             // Out of the way while a point's card is open: small screens have little map left.
             if (mode == MapMode.STATIONS && localLabel != null && point == null) {
                 SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
             }
             if (mode == MapMode.STATIONS && zoom < minStationZoom(showLocal)) {
-                Hint(tr("Przybliż mapę, aby zobaczyć nadajniki", "Zoom in to see stations"))
+                MapHint(tr("Przybliż mapę, aby zobaczyć nadajniki", "Zoom in to see stations"))
             } else if (mode == MapMode.STATIONS && !showLocal && stationsError) {
-                Hint(tr("Brak połączenia z btmap.pl — stacje pojawią się po powrocie internetu", "Cannot reach btmap.pl — stations will appear once you are back online"))
+                MapHint(tr("Brak połączenia z btmap.pl — stacje pojawią się po powrocie internetu", "Cannot reach btmap.pl — stations will appear once you are back online"))
             }
         }
 
@@ -1010,7 +1010,7 @@ private class TrackOverlay(density: Float, font: android.graphics.Typeface?) : O
 }
 
 @Composable
-private fun Hint(text: String) {
+private fun MapHint(text: String) {
     Text(
         text,
         Modifier
