@@ -736,4 +736,12 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "The modem did not answer in time." to "Модем не відповів вчасно.",
     "The command could not be run with root." to "Не вдалося виконати команду через root.",
     "Try again" to "Спробувати ще раз",
+    "Cell from a log" to "Сота з журналу",
+    "Off" to "Вимк.",
+    "Exact signal straight from the modem" to "Точний сигнал прямо з модема",
+    "RSRP, RSRQ and SINR with one decimal, neighbour cells too, while the Live screen is open. The app only asks the modem and changes nothing in it. The modem may measure less often than it is asked, above all while the phone downloads nothing." to
+        "RSRP, RSRQ і SINR з одним знаком після коми, також для сусідніх сот, поки відкрито екран Live. Застосунок лише запитує модем і нічого в ньому не змінює. Модем може вимірювати рідше, ніж його запитують, особливо коли телефон нічого не завантажує.",
+    "This phone's modem does not take such questions from an app. The figures from Android stay." to "Модем цього телефону не приймає таких запитів від застосунку. Залишаються значення з Android.",
+    "The modem did not answer. The app will ask again and shows the figures from Android for now." to "Модем не відповів. Застосунок запитає ще раз, а поки показує значення з Android.",
+    "This modem does not give the exact signal. The figures from Android stay." to "Цей модем не надає точного сигналу. Залишаються значення з Android.",
 )

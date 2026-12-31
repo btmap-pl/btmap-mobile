@@ -279,6 +279,7 @@ private fun SubmissionRow(s: MySubmission) {
         "NODE_LINK" -> tr("Powiązanie eNB/gNB", "eNB/gNB link")
         "REPORT" -> tr("Uwaga do stacji", "Station report")
         "COMMENT" -> tr("Komentarz", "Comment")
+        "CELL" -> tr("Komórka z logu", "Cell from a log")
         "PHOTO" -> tr("Zdjęcie", "Photo")
         "PHOTO_EDIT" -> tr("Zmiana opisu zdjęcia", "Photo caption change")
         "PHOTO_MAIN" -> tr("Zmiana zdjęcia głównego", "Main photo change")

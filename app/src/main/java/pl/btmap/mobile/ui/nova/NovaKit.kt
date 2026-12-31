@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import pl.btmap.core.model.Band
 import pl.btmap.core.model.Rat
+import pl.btmap.mobile.ui.figure
 import pl.btmap.mobile.ui.pressScale
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.theme.Manrope
@@ -77,7 +78,7 @@ internal val tones: Palette @Composable get() = Btmap.colors.palette!!
 internal val NovaEase = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
 /** "−92": a real minus sign, as wide as a digit. */
-internal fun signed(v: Int?): String = v?.toString()?.replace('-', '−') ?: "—"
+internal fun signed(v: Int?, tenths: Int? = null): String = figure(v, tenths)?.replace('-', '−') ?: "—"
 
 /** Tile on a dark surface tinted with a network's colour, and its text. */
 @Composable

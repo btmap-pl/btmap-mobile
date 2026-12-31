@@ -69,7 +69,7 @@ class CellLockControl(private val context: Context, private val core: BtmapCore,
     val chosen = MutableStateFlow<Map<Int, List<LockCell>>>(emptyMap())
 
     /** Whether this phone may have a modem the lock is for. */
-    var offered = qualcomm()
+    var offered = qualcommPhone()
         internal set
 
     /** Runs `celllock.sh` with these arguments as root; replaced when screens are looked at with a made-up modem. */
@@ -222,10 +222,5 @@ class CellLockControl(private val context: Context, private val core: BtmapCore,
     /** The script as it is in this version of BTMap. */
     private fun script(): File = File(context.filesDir, "celllock.sh").also { file ->
         file.writeBytes(context.assets.open("celllock.sh").use { it.readBytes() })
-    }
-
-    private fun qualcomm(): Boolean {
-        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MANUFACTURER else ""
-        return listOf("qti", "qualcomm").any { soc.contains(it, ignoreCase = true) } || Build.HARDWARE.equals("qcom", ignoreCase = true)
     }
 }

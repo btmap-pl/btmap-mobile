@@ -66,13 +66,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.btmap.core.LiveState
 import pl.btmap.core.api.NodeKey
 import pl.btmap.core.api.Station
@@ -89,10 +94,12 @@ import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.i18n.translateMessage
 import pl.btmap.mobile.settings.Settings
 import pl.btmap.mobile.ui.DbChanges
+import pl.btmap.mobile.ui.FineSignals
 import pl.btmap.mobile.ui.IssueList
 import pl.btmap.mobile.ui.carrierCell
 import pl.btmap.mobile.ui.carrierKey
 import pl.btmap.mobile.ui.channelLabel
+import pl.btmap.mobile.ui.fineOf
 import pl.btmap.mobile.ui.formatDistance
 import pl.btmap.mobile.ui.matchNote
 import pl.btmap.mobile.ui.mimoRows
@@ -101,6 +108,8 @@ import pl.btmap.mobile.ui.text as issueText
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.theme.Palette
 import pl.btmap.mobile.ui.theme.Palettes
+import pl.btmap.mobile.ui.wholeDbm
+import pl.btmap.modem.qualcomm.FineSignal
 
 /** [Settings.liveSlot]: both SIMs side by side. */
 internal const val BOTH = -1
@@ -162,6 +171,15 @@ internal fun nodeLabel(rat: Rat) = when (rat) { Rat.NR -> "gNB"; Rat.LTE -> "eNB
 internal fun NovaLive(live: LiveState, settings: Settings, onSettingsChange: ((Settings) -> Settings) -> Unit, stationUrl: (Station) -> String, showModem: Boolean) {
     // Paused: the picture of the moment, while measuring goes on underneath.
     var frozen by remember { mutableStateOf<LiveState?>(null) }
+    FineSignals(paused = frozen != null) {
+        LiveSheet(live, frozen, { frozen = if (frozen == null) live else null }, settings, onSettingsChange, stationUrl, showModem)
+    }
+}
+
+@Composable
+private fun LiveSheet(
+    live: LiveState, frozen: LiveState?, onPause: () -> Unit, settings: Settings, onSettingsChange: ((Settings) -> Settings) -> Unit, stationUrl: (Station) -> String, showModem: Boolean,
+) {
     val state = frozen ?: live
     val sims = state.snapshot.sims
     val view = liveView(settings.liveSlot, sims)
@@ -203,7 +221,7 @@ internal fun NovaLive(live: LiveState, settings: Settings, onSettingsChange: ((S
                     TopControls(
                         sims, view, frozen != null,
                         Modifier.graphicsLayer { translationY = scroll.value.toFloat() }.padding(start = 12.dp, end = 12.dp, top = top),
-                        onView = { slot -> onSettingsChange { it.copy(liveSlot = slot) } }, onPause = { frozen = if (frozen == null) live else null },
+                        onView = { slot -> onSettingsChange { it.copy(liveSlot = slot) } }, onPause = onPause,
                     )
                 }
                 AnimatedContent(
@@ -327,9 +345,18 @@ private fun GoButton(bearing: Float, palette: Palette, size: Dp) {
 
 /** "−92": counts to the new value instead of swapping digits. */
 @Composable
-private fun Dbm(value: Int?, size: Double, spacing: Double, color: Color, modifier: Modifier = Modifier) {
+private fun Dbm(value: Int?, size: Double, spacing: Double, color: Color, modifier: Modifier = Modifier, tenths: Int? = null) {
     val shown by animateIntAsState(value ?: 0, tween(500, easing = NovaEase), label = "dbm")
-    Text(if (value == null) "—" else signed(shown), modifier, style = text(size, FontWeight.SemiBold, spacing, 1.0), color = color, maxLines = 1, softWrap = false)
+    val whole = text(size, FontWeight.SemiBold, spacing, 1.0)
+    // Tenths are small: the whole number is what is read from afar.
+    val full = tenths?.let { signed(value, it) }
+    Text(
+        if (value == null) AnnotatedString("—") else if (full == null) AnnotatedString(signed(shown)) else buildAnnotatedString {
+            append(full.dropLast(2))
+            withStyle(SpanStyle(fontSize = whole.fontSize * 0.42f, letterSpacing = 0.sp)) { append(full.takeLast(2)) }
+        },
+        modifier, style = whole, color = color, maxLines = 1, softWrap = false,
+    )
 }
 
 @Composable
@@ -338,7 +365,9 @@ private fun Hero(sim: SimState, state: LiveState, shape: Shape, modifier: Modifi
     val cell = sim.primary
     val place = cell?.let { placeOf(it, sim, state) }
         ?: Place(sim.issues.maxByOrNull { it.kind.severe }?.issueText() ?: tr("Brak zasięgu", "No service"), sim.networkName, null, null, null, null)
-    val dbm = cell?.signal?.mainDbm
+    val fine = cell?.let { fineOf(sim, it) }
+    val dbm = wholeDbm(cell, fine)
+    val tenths = fine?.rsrp
     val station = place.station
     BoxWithConstraints(
         modifier.height(if (duo) 248.dp else 264.dp).then(if (station != null) Modifier.tap(shape) { open(station) } else Modifier.clip(shape)).background(p.base),
@@ -348,7 +377,8 @@ private fun Hero(sim: SimState, state: LiveState, shape: Shape, modifier: Modifi
         val long = dbm != null && dbm <= -100
         SignalChart(
             SignalHistory.of(sim.subscriptionId).filter { it.first <= sim.updatedAtMillis }, sim.updatedAtMillis, p.on,
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(if (duo) 84.dp else 104.dp), if (duo) 30.dp else 46.dp,
+            // Low enough for its line never to cross the number.
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(84.dp), if (duo) 30.dp else 40.dp,
         )
         Row(Modifier.padding(start = if (duo) 18.dp else 24.dp, end = if (duo) 14.dp else 18.dp, top = 20.dp)) {
             Column(Modifier.weight(1f)) {
@@ -361,9 +391,9 @@ private fun Hero(sim: SimState, state: LiveState, shape: Shape, modifier: Modifi
             if (!duo && place.bearing != null) { Spacer(Modifier.width(12.dp)); GoButton(place.bearing, p, 50.dp) }
         }
         Row(Modifier.padding(start = if (duo) 15.dp else 20.dp, top = if (duo) 74.dp else 72.dp)) {
-            if (duo) Dbm(dbm, (if (long) 56.0 else 68.0) * k, if (long) -3.6 else -4.5, p.on, Modifier.alignByBaseline())
-            else Dbm(dbm, (if (long) 86.0 else 104.0) * k, if (long) -5.6 else -7.0, p.on, Modifier.alignByBaseline())
-            Text("dBm", Modifier.alignByBaseline().padding(start = if (duo) 7.dp else 13.dp), style = text(if (duo) 14.0 else 19.0, FontWeight.SemiBold), color = p.soft)
+            if (duo) Dbm(dbm, (if (tenths == null) (if (long) 56.0 else 68.0) else if (long) 42.0 else 58.0) * k, if (long) -3.6 else -4.5, p.on, Modifier.alignByBaseline(), tenths)
+            else Dbm(dbm, (if (long) 86.0 else 104.0) * k, if (long) -5.6 else -7.0, p.on, Modifier.alignByBaseline(), tenths)
+            Text("dBm", Modifier.alignByBaseline().padding(start = if (duo) 7.dp else 13.dp), style = text(if (duo) 14.0 else 19.0, FontWeight.SemiBold), color = p.soft, maxLines = 1, softWrap = false)
         }
         val net = sim.mode.label
         val width = sim.totalBandwidthKhz.takeIf { it > 0 }?.let(::mhz)
@@ -399,7 +429,7 @@ private fun CompactHeader(sims: List<SimState>, state: LiveState, bar: Dp, open:
                     .background(p.base).padding(top = bar, start = if (duo) 16.dp else 24.dp, end = if (duo) 8.dp else 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val dbm = sim.primary?.signal?.mainDbm
+                val dbm = sim.primary?.let { wholeDbm(it, fineOf(sim, it)) }
                 Dbm(dbm, if (duo) (if ((dbm ?: 0) <= -100) 27.0 else 32.0) else 44.0, if (duo) -1.6 else -2.5, p.on)
                 Column(Modifier.weight(1f).padding(horizontal = if (duo) 9.dp else 16.dp)) {
                     Text(place?.title ?: sim.networkName, style = text(if (duo) 13.5 else 17.0, FontWeight.Bold), color = p.on, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -419,14 +449,14 @@ private fun CompactHeader(sims: List<SimState>, state: LiveState, bar: Dp, open:
 private data class Measure(val label: String, val value: String, val unit: String)
 
 /** Quality figures of the serving cell beside its power. */
-private fun measuresOf(cell: Cell): List<Measure> {
+private fun measuresOf(cell: Cell, fine: FineSignal?): List<Measure> {
     val s = cell.signal
-    fun m(label: String, v: Int?, unit: String) = Measure(label, signed(v), if (v == null) "" else unit)
+    fun m(label: String, v: Int?, unit: String, tenths: Int? = null) = Measure(label, signed(v, tenths), if (v == null && tenths == null) "" else unit)
     val ta = s.timingAdvance ?: s.timingAdvanceMicros
     val taRow = Measure("TA", ta?.toString() ?: cell.taDistanceMeters?.let(::formatDistance) ?: "—", if (ta != null) cell.taDistanceMeters?.let(::formatDistance).orEmpty() else "")
     return when (cell.rat) {
-        Rat.NR -> listOf(m("SINR", s.ssSinr, "dB"), m("RSRQ", s.ssRsrq, "dB"), taRow)
-        Rat.LTE -> listOf(m("SINR", s.snr, "dB"), m("RSRQ", s.rsrq, "dB"), taRow)
+        Rat.NR -> listOf(m("SINR", s.ssSinr, "dB", fine?.sinr), m("RSRQ", s.ssRsrq, "dB", fine?.rsrq), taRow)
+        Rat.LTE -> listOf(m("SINR", s.snr, "dB", fine?.sinr), m("RSRQ", s.rsrq, "dB", fine?.rsrq), taRow)
         Rat.WCDMA -> listOf(m("Ec/No", s.ecno, "dB"), taRow)
         Rat.GSM -> listOf(m("BER", s.ber, ""), taRow)
     }
@@ -437,7 +467,7 @@ private fun OneSim(sim: SimState, state: LiveState, settings: Settings, open: (S
     Hero(sim, state, RoundedCornerShape(38.dp), Modifier.fillMaxWidth(), false, paused, open)
     Troubles(sim)
     val primary = sim.primary ?: return
-    val measures = measuresOf(primary)
+    val measures = measuresOf(primary, fineOf(sim, primary))
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         measures.forEachIndexed { i, (label, value, unit) ->
             Column(Modifier.weight(1f).clip(rowShape(i, measures.size, small = 10.dp)).background(nova.card).padding(start = if (i == 0) 20.dp else 14.dp, end = 8.dp, top = 10.dp, bottom = 11.dp)) {
@@ -528,6 +558,7 @@ private fun detailsOf(sim: SimState, carrier: Carrier?, cell: Cell, state: LiveS
     val s = cell.signal
     fun MutableList<Detail>.row(label: String, value: String?, old: String? = null) { if (value != null) add(Detail(label, value, old)) }
     val radio = mimoRows(sim, carrier)
+    val rssi = fineOf(sim, cell)?.rssi
     return buildList {
         row(nodeLabel(id.rat), id.nodeId?.toString())
         row(tr("Komórka", "Cell"), id.localCellId?.toString() ?: id.cid?.takeIf { id.nodeId == null }?.toString())
@@ -541,7 +572,7 @@ private fun detailsOf(sim: SimState, carrier: Carrier?, cell: Cell, state: LiveS
         // Of an aggregated carrier the phone often only receives; the modem says so.
         row(tr("Wysyłanie", "Uplink"), if (carrier?.uplinkKhz == 0) tr("nie używa", "not used") else id.band?.uplinkMhz?.takeIf { it != id.band?.downlinkMhz }?.let { "%.1f MHz".format(it) })
         if (id.nodeId != null) row(if (id.rat == Rat.NR) "NCI" else "CI", id.cid?.toString())
-        if (id.rat == Rat.LTE) row("RSSI", s.rssi?.let { signed(it) + " dBm" })
+        if (id.rat == Rat.LTE) row("RSSI", (s.rssi ?: rssi)?.let { signed(s.rssi, rssi) + " dBm" })
         if (id.rat == Rat.LTE) row("CQI", s.cqi?.takeIf { it > 0 }?.toString())
         if (id.rat == Rat.NR) row("CSI-RSRP", s.csiRsrp?.let { signed(it) + " dBm" })
     }
@@ -555,7 +586,7 @@ private fun CellDetails(sim: SimState, carrier: Carrier?, primary: Cell, state: 
             .animateContentSize(tween(350, easing = NovaEase)).padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(17.dp),
     ) {
-        if (carrier != null && !carrier.isPrimary) SecondarySignal(carrier, cell)
+        if (carrier != null && !carrier.isPrimary) SecondarySignal(carrier, cell, fineOf(sim, cell))
         detailsOf(sim, carrier, cell, state).chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { d ->
@@ -589,8 +620,8 @@ private fun CellDetails(sim: SimState, carrier: Carrier?, primary: Cell, state: 
 
 /** Signal of a band other than the serving one; the modem measures these only now and then. */
 @Composable
-private fun SecondarySignal(carrier: Carrier, cell: Cell) {
-    val dbm = cell.signal.mainDbm
+private fun SecondarySignal(carrier: Carrier, cell: Cell, fine: FineSignal?) {
+    val dbm = wholeDbm(cell, fine)
     if (dbm == null) {
         val unnamed = carrier.band == null && carrier.source == CarrierSource.REPORTED
         Text(
@@ -602,14 +633,14 @@ private fun SecondarySignal(carrier: Carrier, cell: Cell) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         SignalBars(dbm)
-        Text(signed(dbm), Modifier.padding(start = 10.dp), style = text(26.0, FontWeight.Bold, -0.6, 1.1))
+        Text(signed(dbm, fine?.rsrp), Modifier.padding(start = 10.dp), style = text(26.0, FontWeight.Bold, -0.6, 1.1))
         Text(" dBm", style = text(13.0), color = nova.muted)
         Spacer(Modifier.weight(1f))
         val sinr = if (cell.rat == Rat.NR) cell.signal.ssSinr else cell.signal.snr
         val rsrq = if (cell.rat == Rat.NR) cell.signal.ssRsrq else cell.signal.rsrq
-        val age = carrier.signalAgeMs?.takeIf { it >= 3_000 }?.let { it / 1000 }
+        val age = carrier.signalAgeMs?.takeIf { it >= 3_000 && fine?.rsrp == null }?.let { it / 1000 }
         Text(
-            listOfNotNull(sinr?.let { "SINR ${signed(it)}" }, rsrq?.let { "RSRQ ${signed(it)}" }, age?.let { tr("$it s temu", "$it s ago", "$it с тому") }).joinToString(", "),
+            listOfNotNull((fine?.sinr ?: sinr)?.let { "SINR ${signed(sinr, fine?.sinr)}" }, (fine?.rsrq ?: rsrq)?.let { "RSRQ ${signed(rsrq, fine?.rsrq)}" }, age?.let { tr("$it s temu", "$it s ago", "$it с тому") }).joinToString(", "),
             style = text(13.5), color = nova.muted, maxLines = 1,
         )
     }
@@ -652,9 +683,10 @@ private fun Neighbours(sims: List<SimState>, state: LiveState, settings: Setting
                 subtitleLines = if (open) 6 else 1, titleLines = if (open) 2 else 1,
                 onClick = { opened = if (open) null else key },
             ) {
-                val dbm = cell.signal.mainDbm
+                val fine = fineOf(sim, cell)
+                val dbm = wholeDbm(cell, fine)
                 SignalBars(dbm, Modifier.padding(start = 10.dp))
-                Text(signed(dbm), Modifier.widthIn(min = 58.dp), style = text(21.0, FontWeight.Bold, -0.5), textAlign = TextAlign.End, maxLines = 1)
+                Text(signed(dbm, fine?.rsrp), Modifier.padding(start = 8.dp).widthIn(min = 50.dp), style = text(21.0, FontWeight.Bold, -0.5), textAlign = TextAlign.End, maxLines = 1)
             }
         }
     }
@@ -672,7 +704,7 @@ private fun BothSims(sims: List<SimState>, state: LiveState, settings: Settings,
     val columns = sims.map { sim ->
         val cell = sim.primary ?: return@map emptyList()
         val radio = mimoRows(sim, state.carriersOf(sim).firstOrNull { it.isPrimary }).take(2)
-        measuresOf(cell) + listOfNotNull(
+        measuresOf(cell, fineOf(sim, cell)) + listOfNotNull(
             cell.identity.nodeId?.let { Measure(nodeLabel(cell.rat), "$it", "") }, cell.identity.physicalId?.let { Measure(physicalLabel(cell.rat), "$it", "") },
         ) + radio.map { (label, value) -> Measure(label, value ?: "—", "") }
     }

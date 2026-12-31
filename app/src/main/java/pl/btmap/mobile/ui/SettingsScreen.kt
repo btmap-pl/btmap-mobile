@@ -21,6 +21,8 @@ import androidx.compose.animation.Crossfade
 import pl.btmap.core.stations.StationSource
 import pl.btmap.mobile.work.DatabaseWorker
 import pl.btmap.mobile.tools.ShizukuBridge
+import pl.btmap.mobile.tools.SignalMeter
+import pl.btmap.modem.qualcomm.CellLock
 import pl.btmap.mobile.tools.BandPreset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedContent
@@ -1882,10 +1884,44 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         selected = settings.liveRefreshMs,
         onSelect = { ms -> onChange { it.copy(liveRefreshMs = ms) } },
     )
+    FineRefreshSettings(settings, onChange)
     Spacer(Modifier.height(10.dp))
     Hint(
         tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
             tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
+    )
+}
+
+/** Rooted Snapdragon only: how often the modem itself is asked for the signal, to a tenth of a decibel. */
+@Composable
+private fun FineRefreshSettings(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val root by (LocalContext.current.applicationContext as pl.btmap.mobile.BtmapApp).shizuku.rootActive.collectAsStateWithLifecycle()
+    if (!root || !SignalMeter.offered) return
+    val problem by SignalMeter.problem.collectAsStateWithLifecycle()
+    Spacer(Modifier.height(14.dp))
+    Label(tr("Dokładny sygnał prosto z modemu", "Exact signal straight from the modem"))
+    Segmented(
+        options = Settings.FINE_REFRESH_OPTIONS.map { ms ->
+            ms to when {
+                ms == 0L -> tr("Wył.", "Off")
+                ms % 1_000 == 0L -> "${ms / 1_000} s"
+                else -> "%.2f".format(ms / 1_000.0).trimEnd('0') + " s"
+            }
+        },
+        selected = settings.fineRefreshMs,
+        onSelect = { ms -> onChange { it.copy(fineRefreshMs = ms) } },
+    )
+    Spacer(Modifier.height(10.dp))
+    Hint(
+        when (problem) {
+            null -> tr(
+                "RSRP, RSRQ i SINR z jednym miejscem po przecinku, też dla sąsiednich komórek, gdy otwarty jest ekran Live. Aplikacja tylko pyta modem i niczego w nim nie zmienia. Modem może mierzyć rzadziej, niż jest pytany, zwłaszcza gdy telefon nic nie pobiera.",
+                "RSRP, RSRQ and SINR with one decimal, neighbour cells too, while the Live screen is open. The app only asks the modem and changes nothing in it. The modem may measure less often than it is asked, above all while the phone downloads nothing.",
+            )
+            CellLock.Result.NO_MODEM -> tr("Modem tego telefonu nie przyjmuje takich pytań od aplikacji. Zostają wartości z Androida.", "This phone's modem does not take such questions from an app. The figures from Android stay.")
+            CellLock.Result.NO_ANSWER -> tr("Modem nie odpowiedział. Aplikacja zapyta ponownie, na razie pokazuje wartości z Androida.", "The modem did not answer. The app will ask again and shows the figures from Android for now.")
+            else -> tr("Ten modem nie podaje dokładnego sygnału. Zostają wartości z Androida.", "This modem does not give the exact signal. The figures from Android stay.")
+        },
     )
 }
 

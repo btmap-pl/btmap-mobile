@@ -163,20 +163,6 @@ object CellLock {
     /** An answer cut short is read as no answer, never as half a list. */
     private inline fun read(cells: () -> List<LockCell>): List<LockCell> = try { cells() } catch (_: java.nio.BufferUnderflowException) { emptyList() }
 
-    private fun tlvs(hex: String): Map<Int, ByteBuffer>? {
-        if (hex.length % 2 != 0 || hex.any { it.digitToIntOrNull(16) == null }) return null
-        val b = ByteBuffer.wrap(ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }).order(ByteOrder.LITTLE_ENDIAN)
-        val out = HashMap<Int, ByteBuffer>()
-        while (b.remaining() >= 3) {
-            val id = b.u8()
-            val size = b.u16()
-            if (size > b.remaining()) return null
-            val value = ByteArray(size).also(b::get)
-            out[id] = ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN)
-        }
-        return out
-    }
-
     private fun ByteBuffer.u8() = get().toInt() and 0xFF
     private fun ByteBuffer.u16() = short.toInt() and 0xFFFF
     private fun ByteBuffer.band(): Int? {

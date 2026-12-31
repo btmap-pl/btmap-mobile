@@ -194,7 +194,7 @@ fun Pill(
 
 /** Label above a value, used in the metrics row. */
 @Composable
-fun Metric(label: String, value: String?, unit: String, color: Color, modifier: Modifier = Modifier) {
+fun Metric(label: String, value: String?, unit: String, color: Color, modifier: Modifier = Modifier, steady: Boolean = false) {
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
@@ -203,12 +203,14 @@ fun Metric(label: String, value: String?, unit: String, color: Color, modifier: 
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Btmap.colors.muted)
         // One line, never wrapped: long readouts ("-101 dBm") step down a size instead.
-        val long = (value?.length ?: 0) + unit.length >= 7
+        val length = (value?.length ?: 0) + unit.length
         val muted = Btmap.colors.muted
         AnimatedContent(
             targetState = value,
             transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) using SizeTransform(clip = false) },
             label = "metric",
+            // A figure that is new several times a second would spend its time fading.
+            contentKey = { if (steady) null else it },
         ) { value ->
         Text(
             buildAnnotatedString {
@@ -219,7 +221,7 @@ fun Metric(label: String, value: String?, unit: String, color: Color, modifier: 
                     withStyle(SpanStyle(color = muted, fontSize = MaterialTheme.typography.labelSmall.fontSize)) { append(" $unit") }
                 }
             },
-            style = if (long) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            style = when { length >= 8 -> MaterialTheme.typography.labelMedium; length >= 7 -> MaterialTheme.typography.titleSmall; else -> MaterialTheme.typography.titleMedium },
             maxLines = 1,
             softWrap = false,
         )
@@ -300,8 +302,13 @@ fun VerticalRule(modifier: Modifier = Modifier) {
  * at a glance instead of digits just swapping.
  */
 @Composable
-fun AnimatedNumber(value: Int?, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+fun AnimatedNumber(value: Int?, style: TextStyle, color: Color, modifier: Modifier = Modifier, tenths: Int? = null) {
     val animatedColor by animateColorAsState(color, tween(400), label = "numColor")
+    if (tenths != null) {
+        // New several times a second: sliding each one in would never come to rest.
+        Text(figure(value, tenths) ?: "—", modifier, style = style, color = animatedColor, maxLines = 1, softWrap = false)
+        return
+    }
     AnimatedContent(
         targetState = value,
         transitionSpec = {

@@ -24,6 +24,8 @@ data class Settings(
     val language: AppLanguage = AppLanguage.SYSTEM,
     /** Cell refresh while the app is on screen. */
     val liveRefreshMs: Long = 2_000,
+    /** Rooted Snapdragon: how often the modem itself is asked for the signal on the Live screen, 0 = never. */
+    val fineRefreshMs: Long = 500,
     val apiBaseUrl: String = BuildConfig.API_BASE_URL,
     val notificationSignal: Boolean = true,
     val notificationStation: Boolean = true,
@@ -83,6 +85,7 @@ data class Settings(
 ) {
     companion object {
         val REFRESH_OPTIONS = listOf(1_000L, 2_000L, 5_000L)
+        val FINE_REFRESH_OPTIONS = listOf(0L, 1_000L, 500L, 250L)
         val PRIVACY_OPTIONS = listOf(100, 200, 300)
         val UPLOAD_OPTIONS = listOf(10, 15, 30, 60)
         val DB_REFRESH_OPTIONS: List<Pair<Int, String>>
@@ -131,6 +134,7 @@ class SettingsStore(context: Context) {
             dynamicColor = prefs.getBoolean("dynamicColor", d.dynamicColor),
             language = runCatching { AppLanguage.valueOf(prefs.getString("language", null)!!) }.getOrDefault(d.language),
             liveRefreshMs = prefs.getLong("liveRefreshMs", d.liveRefreshMs),
+            fineRefreshMs = prefs.getLong("fineRefreshMs", d.fineRefreshMs),
             apiBaseUrl = prefs.getString("apiBaseUrl", null)?.takeIf { it.isNotBlank() } ?: d.apiBaseUrl,
             notificationSignal = prefs.getBoolean("notificationSignal", d.notificationSignal),
             notificationStation = prefs.getBoolean("notificationStation", d.notificationStation),
@@ -173,6 +177,7 @@ class SettingsStore(context: Context) {
             .putString("design", s.design.name)
             .putBoolean("dynamicColor", s.dynamicColor)
             .putLong("liveRefreshMs", s.liveRefreshMs)
+            .putLong("fineRefreshMs", s.fineRefreshMs)
             .putString("apiBaseUrl", s.apiBaseUrl)
             .putBoolean("notificationSignal", s.notificationSignal)
             .putBoolean("notificationStation", s.notificationStation)

@@ -83,6 +83,7 @@ import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.i18n.plural
 import pl.btmap.mobile.i18n.translateMessage
+import pl.btmap.modem.qualcomm.FineSignal
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -201,11 +202,12 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
             val cell = carrier?.let { carrierCell(it, primary) } ?: primary
             Column {
                 Spacer(Modifier.height(20.dp))
-                if (carrier != null && !carrier.isPrimary && cell.signal.mainDbm == null) {
+                val fine = fineOf(sim, cell)
+                if (carrier != null && !carrier.isPrimary && wholeDbm(cell, fine) == null) {
                     NoMeasurement(carrier)
                 } else {
-                    SignalHero(cell)
-                    carrier?.signalAgeMs?.takeIf { !carrier.isPrimary }?.let { age ->
+                    SignalHero(cell, fine)
+                    carrier?.signalAgeMs?.takeIf { !carrier.isPrimary && fine?.rsrp == null }?.let { age ->
                         Text(
                             if (age < 3_000) tr("Pomiar SCell z modemu", "SCell measurement from the modem") else tr("Ostatni pomiar SCell z modemu · ${age / 1000} s temu", "Last SCell measurement from the modem · ${age / 1000} s ago", "Останнє вимірювання SCell з модема · ${age / 1000} с тому"),
                             style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted,
@@ -213,7 +215,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    MetricsRow(cell)
+                    MetricsRow(cell, fine)
                 }
                 Spacer(Modifier.height(18.dp))
                 IdentityGrid(cell, carrier?.bandwidthLabel, state, mimoRows(sim, carrier), carrier?.uplinkKhz != 0)
@@ -224,7 +226,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
         val extra = carriers.filter { !it.isPrimary }
         if (carriers.size > 1) {
             Spacer(Modifier.height(18.dp))
-            AggregationSection(carriers, primary.rat, brand, selectedIndex, sim.carriersFromModem) { selectedKey = carrierKey(it) }
+            AggregationSection(carriers, carriers.map { fineOf(sim, carrierCell(it, primary)) }, primary.rat, brand, selectedIndex, sim.carriersFromModem) { selectedKey = carrierKey(it) }
         }
 
         val shown = extra.mapNotNull { it.cell }.toSet()
@@ -232,7 +234,7 @@ private fun SimCard(sim: SimState, state: LiveState, stationUrl: (Station) -> St
         if (showNeighbours && neighbours.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
             SectionTitle(tr("Sąsiednie · ${neighbours.size}", "Neighbours · ${neighbours.size}", "Сусідні · ${neighbours.size}"))
-            neighbours.take(10).forEach { NeighbourRow(it, state, sim.registeredPlmn ?: sim.simPlmn) }
+            neighbours.take(10).forEach { NeighbourRow(it, state, sim.registeredPlmn ?: sim.simPlmn, fineOf(sim, it)) }
         }
     }
 }
@@ -343,18 +345,19 @@ private fun CarrierPill(
 // ---- Signal --------------------------------------------------------------------------------
 
 @Composable
-private fun SignalHero(cell: Cell) {
+private fun SignalHero(cell: Cell, fine: FineSignal?) {
     val s = cell.signal
+    val whole = wholeDbm(cell, fine)
     val (label, value) = when (cell.rat) {
-        Rat.NR -> "SS-RSRP" to s.ssRsrp
-        Rat.LTE -> "RSRP" to s.rsrp
+        Rat.NR -> "SS-RSRP" to whole
+        Rat.LTE -> "RSRP" to whole
         Rat.WCDMA -> "RSCP" to s.rscp
         Rat.GSM -> "RSSI" to s.rssi
     }
     val quality = powerQuality(value, cell.rat)
     Column {
         Row(verticalAlignment = Alignment.Bottom) {
-            AnimatedNumber(value, MaterialTheme.typography.displaySmall, quality.color())
+            AnimatedNumber(value, MaterialTheme.typography.displaySmall, quality.color(), tenths = fine?.rsrp)
             Text(" dBm", style = MaterialTheme.typography.titleMedium, color = Btmap.colors.muted, modifier = Modifier.padding(bottom = 6.dp))
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 4.dp)) {
@@ -370,7 +373,7 @@ private fun SignalHero(cell: Cell) {
 }
 
 @Composable
-private fun MetricsRow(cell: Cell) {
+private fun MetricsRow(cell: Cell, fine: FineSignal?) {
     val s = cell.signal
     val metrics: List<Triple<String, Int?, Pair<String, Color>>> = when (cell.rat) {
         Rat.NR -> listOf(
@@ -389,7 +392,8 @@ private fun MetricsRow(cell: Cell) {
     val ta = s.timingAdvance ?: s.timingAdvanceMicros
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         metrics.forEach { (label, v, unitColor) ->
-            Metric(label, v?.toString(), unitColor.first, unitColor.second, Modifier.weight(1f))
+            val tenths = when (label) { "RSRQ", "SS-RSRQ" -> fine?.rsrq; "SNR", "SS-SINR" -> fine?.sinr; "RSSI" -> fine?.rssi; else -> null }
+            Metric(label, figure(v, tenths), unitColor.first, unitColor.second, Modifier.weight(1f), steady = tenths != null)
         }
         Metric(
             "TA" + (ta?.let { " · $it" } ?: ""),
@@ -545,7 +549,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun AggregationSection(carriers: List<Carrier>, primaryRat: Rat, brand: Color, selectedIndex: Int, fromModem: Boolean, onSelect: (Carrier) -> Unit) {
+private fun AggregationSection(carriers: List<Carrier>, fine: List<FineSignal?>, primaryRat: Rat, brand: Color, selectedIndex: Int, fromModem: Boolean, onSelect: (Carrier) -> Unit) {
     val total = carriers.sumOf { it.bandwidthKhz ?: 0 }
     val title = buildString {
         append(if (carriers.any { it.rat != primaryRat }) tr("Agregacja i 5G", "Aggregation and 5G") else tr("Agregacja", "Aggregation"))
@@ -572,7 +576,7 @@ private fun AggregationSection(carriers: List<Carrier>, primaryRat: Rat, brand: 
     BandwidthBar(carriers, brand)
     Spacer(Modifier.height(10.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        carriers.forEachIndexed { index, carrier -> CarrierTile(carrier, index, primaryRat, brand, index == selectedIndex) { onSelect(carrier) } }
+        carriers.forEachIndexed { index, carrier -> CarrierTile(carrier, fine[index], index, primaryRat, brand, index == selectedIndex) { onSelect(carrier) } }
     }
 }
 
@@ -605,11 +609,11 @@ private fun carrierColor(carrier: Carrier, index: Int, brand: Color): Color = wh
 }
 
 @Composable
-private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Color, selected: Boolean, onClick: () -> Unit) {
+private fun CarrierTile(carrier: Carrier, fine: FineSignal?, index: Int, primaryRat: Rat, brand: Color, selected: Boolean, onClick: () -> Unit) {
     val id = carrier.identity
     val cell = carrier.cell
     val rat = carrier.rat
-    val dbm = cell?.signal?.let { if (rat == Rat.NR) it.ssRsrp else it.rsrp }
+    val dbm = wholeDbm(cell, fine)
     val q = powerQuality(dbm, rat)
     val accent = carrierColor(carrier, index, brand)
     val interaction = remember { MutableInteractionSource() }
@@ -664,10 +668,10 @@ private fun CarrierTile(carrier: Carrier, index: Int, primaryRat: Rat, brand: Co
         }
         // Bounded, so "waiting for measurement" wraps here instead of squeezing the cell name to a few letters.
         Column(Modifier.padding(start = 8.dp).widthIn(max = 88.dp), horizontalAlignment = Alignment.End) {
-            AnimatedNumber(dbm, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), q.color())
+            AnimatedNumber(dbm, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), q.color(), tenths = fine?.rsrp)
             if (dbm != null) {
                 MiniBars(powerFraction(dbm), q.color())
-                carrier.signalAgeMs?.takeIf { it >= 3_000 }?.let {
+                carrier.signalAgeMs?.takeIf { it >= 3_000 && fine?.rsrp == null }?.let {
                     Text(tr("${it / 1000} s temu", "${it / 1000} s ago", "${it / 1000} с тому"), style = MaterialTheme.typography.labelSmall, color = Btmap.colors.faint)
                 }
             } else {
@@ -685,9 +689,9 @@ internal fun matchNote(match: pl.btmap.core.stations.StationRepository.Neighbour
     if (match == null || match.sure || !match.likely) null else tr("prawdopodobnie", "probably")
 
 @Composable
-private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
+private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?, fine: FineSignal?) {
     val id = cell.identity
-    val dbm = cell.signal.mainDbm
+    val dbm = wholeDbm(cell, fine)
     // Neighbours come without a cell id; the station database names them by channel + PCI. When no
     // station is likelier than all others, none is named: a guess in a city is mostly a wrong one.
     val match = state.neighbourOf(cell, simPlmn)
@@ -709,6 +713,7 @@ private fun NeighbourRow(cell: Cell, state: LiveState, simPlmn: Plmn?) {
         dbm = dbm,
         quality = powerQuality(dbm, id.rat),
         trailing = null,
+        tenths = fine?.rsrp,
     )
 }
 
@@ -723,6 +728,7 @@ private fun ListRow(
     quality: Quality?,
     trailing: String?,
     subtitleMuted: Boolean = false,
+    tenths: Int? = null,
 ) {
     Column(Modifier.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -733,7 +739,7 @@ private fun ListRow(
                 val sub = listOfNotNull(channel?.toString(), trailing).joinToString("  ·  ")
                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Btmap.colors.muted)
             }
-            AnimatedNumber(dbm, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), quality.color())
+            AnimatedNumber(dbm, MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), quality.color(), tenths = tenths)
             Spacer(Modifier.width(8.dp))
             MiniBars(powerFraction(dbm), quality.color())
         }

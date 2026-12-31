@@ -112,6 +112,7 @@ fun AppShell(
     val screen: Screen = detailKey?.let { Screen.Detail(it) } ?: Screen.TabScreen(tab)
     BackHandler(enabled = detailKey != null) { detailKey = null }
     if (settings.showMimo && tab == Tab.LIVE && detailKey == null) mimoSource(settings.shizukuEnabled)?.let { MimoEffect(it, core) }
+    if (rootActive && tab == Tab.LIVE && detailKey == null) FineSignalEffect(state.snapshot.sims.mapTo(HashSet()) { it.slotIndex }, settings)
 
     val nav = WindowInsets.navigationBars.asPaddingValues()
     val tabPadding = PaddingValues(top = 4.dp, bottom = nav.calculateBottomPadding() + if (nova) NAV_HEIGHT + 24.dp else 96.dp)
@@ -161,10 +162,12 @@ fun AppShell(
                     is Screen.TabScreen -> when (target.tab) {
                         Tab.LIVE -> if (nova) Box(Modifier.fillMaxSize().padding(bottom = nav.calculateBottomPadding() + NAV_HEIGHT)) {
                             NovaLive(state, settings, onSettingsChange, stationUrl, showModem = rootActive && settings.modemOnLive)
-                        } else LiveScreen(
-                            state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
-                            showModem = rootActive && settings.modemOnLive,
-                        )
+                        } else FineSignals(paused = false) {
+                            LiveScreen(
+                                state, stationUrl, PaddingValues(top = 12.dp, bottom = tabPadding.calculateBottomPadding()), settings.showNeighbours,
+                                showModem = rootActive && settings.modemOnLive,
+                            )
+                        }
                         Tab.MAP -> MapScreen(state, settings.apiBaseUrl, stationUrl, tabPadding)
                         Tab.SETTINGS -> SettingsScreen(settings, onSettingsChange, core, log.size, tabPadding)
                         Tab.LOG -> {

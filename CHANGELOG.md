@@ -12,6 +12,12 @@ All notable changes to BTMap Mobile are documented here. The format follows
   go wrong: the phone can lose service, also for emergency calls, and the lock may outlast a restart
   and the app. A new lock comes off by itself when the phone finds no service within a minute. 2G and
   3G cells cannot be locked this way.
+- **Signal to a tenth of a decibel, up to four times a second, on rooted Snapdragon phones (experimental).**
+  RSRP, RSRQ and SINR on the Live screen, neighbour cells included, come straight from the modem.
+  Settings → Measurements sets how often: every 1, 0.5 or 0.25 s, or never. The app only asks the modem
+  and changes nothing in it. Without root, or where the modem does not answer, the figures stay as
+  Android gives them.
+- Cells sent for checking from the log analyser of btmap.pl have their name in the list of submissions.
 
 ### Changed
 - New icon for band locking.
@@ -19,6 +25,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Settings → Appearance says whether to show them there.
 
 ### Fixed
+- The line of the signal chart on the Live screen no longer crosses the number above it.
 - The close button of the route card and the transmitter icon were drawn broken.
 
 ## [0.1.0-beta.23] - 2026-12-27

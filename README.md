@@ -157,7 +157,9 @@ Without these properties the release build is left unsigned.
   - `qualcomm/`: the Qualcomm DIAG protocol and its LTE and 5G downlink records.
   - `LinkReading`, `ModemCell`: what the app gets, the same for both makers.
   - `src/main/native/celllock.c`, `assets/celllock.sh`: locking a rooted Qualcomm phone to chosen cells.
-    Its tests run on Linux against a made-up modem: `python3 modem/src/test/native/celllock_test.py`.
+  - `src/main/native/cellmeter.c`: reading a rooted Qualcomm phone's signal to a tenth of a decibel; it
+    only asks. Both programs share `qmi.h`, and their tests run on Linux against a made-up modem, one
+    after the other: `python3 modem/src/test/native/celllock_test.py` and `cellmeter_test.py`.
 - `app/`: the application (Jetpack Compose).
   - `ui/`: Live, Map, Log and Settings screens.
   - `service/`: foreground monitoring service and notification.
@@ -176,6 +178,8 @@ Without these properties the release build is left unsigned.
   and the app, so unlock before uninstalling. It sends the modem's own QMI commands and writes no
   EFS or NV items. Which commands these are was learned from the documentation of
   [BunnyLock](https://github.com/btsearch/bunnylock); none of its code is used.
+- **Signal to a tenth of a decibel** needs root and a Qualcomm modem that takes QMI over QRTR. The modem
+  may measure less often than the app asks, above all while the phone is idle.
 - Vendor ROMs (MIUI, HyperOS, One UI) may stop background work. If monitoring stops, allow
   BTMap to run without battery restrictions.
 - Secondary carrier signal depends on what the vendor exposes; some phones report only the
