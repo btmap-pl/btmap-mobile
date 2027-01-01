@@ -6,7 +6,11 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0-beta] - 2027-01-01
+
 ### Added
+- **TAC in routes.** Routes now keep the TAC of every cell (LAC in 2G and 3G), for both SIM cards. In routes sent to
+  your btmap.pl account it fills in the station form on the website by itself. Older routes do not have it.
 - **Coverage line right on the road.** btmap.pl kept only squares of about 100 m, so on bends the line
   left the road. Users who share coverage are asked once whether the server may also remember the average
   place of the measurements in a square, to about 10 m. Without that consent nothing changes. Settings →
@@ -520,6 +524,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[2.1.0-beta]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v2.1.0-beta
 [2.0.0-beta]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v2.0.0-beta
 [0.1.0-beta.23]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.22
