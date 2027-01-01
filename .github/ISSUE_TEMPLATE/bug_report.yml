@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the app does not work or shows wrong values
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting. You can write in English, Polish or Ukrainian.
+
+        **Issues are public.** Do not post your phone number, IMEI, IMSI, or logs and screenshots that show where you live.
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: e.g. Samsung Galaxy A22 5G, Android 13
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: BTMap version
+      description: Settings → About
+      placeholder: e.g. 2.0.0-beta
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: Root or Shizuku
+      options:
+        - Neither
+        - Shizuku
+        - Root
+        - Root and Shizuku
+    validations:
+      required: true
+  - type: input
+    id: operator
+    attributes:
+      label: Country and operator
+      placeholder: e.g. Romania, Digi
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Write the steps if you know them. Other apps showing a different value on the same phone are a useful comparison.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots or diagnostics
+      description: Look through them first, they will be public.
