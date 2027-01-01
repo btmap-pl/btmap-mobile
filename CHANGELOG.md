@@ -6,6 +6,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta] - 2027-01-01
+
+The version after 0.1.0-beta.23. Betas are no longer counted: the next ones are 2.1, 2.2 and so on.
+
 ### Added
 - **Cell lock for rooted Qualcomm phones (experimental, at your own risk).** Settings → Cell lock holds
   the phone to chosen 4G and 5G cells, several at once, by channel and PCI. The app first says what can
@@ -17,6 +21,10 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Settings → Measurements sets how often: every 1, 0.5 or 0.25 s, or never. The app only asks the modem
   and changes nothing in it. Without root, or where the modem does not answer, the figures stay as
   Android gives them.
+- **Band numbers next to MHz**, for example 1800 B3 or 3500 n78, on the Live screen, in the log and in the
+  notification. The dynamic island can show them instead of MHz.
+- **Dynamic island: place and size.** Settings → Notification moves it under the status bar, where the clock
+  and the phone's icons do not cover it, and sets it small or large.
 - Cells sent for checking from the log analyser of btmap.pl have their name in the list of submissions.
 
 ### Changed
@@ -25,8 +33,21 @@ All notable changes to BTMap Mobile are documented here. The format follows
   Settings → Appearance says whether to show them there.
 
 ### Fixed
+- **Coverage where GPS is jammed**, as in Ukraine. A jammed phone can see itself in another country, and
+  btmap.pl refuses measurements from there. Such a position is now dropped, the one from the network and
+  Wi-Fi is used instead, and the map says so. Settings also tell how many measurements btmap.pl did not
+  take.
+- **4G+ on the coverage map** is marked the same way as on the Live screen, also when Android names it
+  without listing the bands.
+- **Dynamic island.** It is smaller and only as long as its text. On Samsung the app draws it itself and
+  leads to the permission it needs, also when Android has greyed the switch out; with root or Shizuku one
+  tap is enough.
+- **5G on Samsung.** In NSA the channel and band come from the modem on rooted Snapdragon phones, or from
+  the band the phone reports. In SA the gNB and TAC are taken from the network registration when the
+  phone gives them there.
 - The line of the signal chart on the Live screen no longer crosses the number above it.
 - The close button of the route card and the transmitter icon were drawn broken.
+- **Ukrainian:** "Auto" in Settings → Appearance was still in English.
 
 ## [0.1.0-beta.23] - 2026-12-27
 
@@ -482,6 +503,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[2.0.0-beta]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v2.0.0-beta
 [0.1.0-beta.23]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.22
 [0.1.0-beta.21]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.21
