@@ -114,4 +114,22 @@ class CoverageRecorderTest {
         rec.record(state(10f, carrier(1355, -110, true), lat = 52.4392)) // ~2.2 km
         assertEquals(2, rec.pending)
     }
+
+    @Test
+    fun `only good positions are exact, and they are sent as such only with consent`() {
+        val f = tmp.newFile("q.json")
+        val rec = CoverageRecorder(f).noPrivacy()
+        rec.record(state(10f, carrier(1355, -90, true)))
+        // Further along, with squares in between worked out; then a poor position.
+        rec.record(state(10f, carrier(1355, -90, true), lat = 52.4232))
+        rec.record(state(30f, carrier(1355, -90, true), lat = 52.4242))
+        rec.flush()
+        fun exactIn(a: org.json.JSONArray) = (0 until a.length()).filter { a.getJSONObject(it).optBoolean("exact") }.map { a.getJSONObject(it).getDouble("lat") }
+        assertEquals(listOf(52.4192, 52.4232), exactIn(org.json.JSONArray(f.readText())))
+        val queued = CoverageRecorder(f).noPrivacy()
+        val samples = listOf(CoverageSample(52.4192, 21.3044, "260", "01", "LTE", "1800", -90, exact = true))
+        assertEquals(emptyList<Double>(), exactIn(queued.encode(samples)))
+        queued.exactPlaces = true
+        assertEquals(listOf(52.4192), exactIn(queued.encode(samples)))
+    }
 }

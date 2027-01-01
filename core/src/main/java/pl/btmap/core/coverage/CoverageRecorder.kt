@@ -27,6 +27,8 @@ data class CoverageSample(
     val timeMillis: Long = 0,
     /** The phone had LTE bands aggregated (4G+). */
     val aggregated: Boolean = false,
+    /** A good GPS position, not one worked out between two of them: the map may draw its line through it. */
+    val exact: Boolean = false,
 )
 
 /**
@@ -44,6 +46,9 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
 
     /** Radius around private places, in metres (100–300). */
     @Volatile var privacyRadiusM: Int = PrivacyZones.DEFAULT_RADIUS_M
+
+    /** The user agreed that the server remembers where in its square a measurement was, to about 10 m. */
+    @Volatile var exactPlaces: Boolean = false
     private val queue = ArrayList<CoverageSample>()
     private val lastRecorded = HashMap<String, Long>()
 
@@ -124,13 +129,15 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                     }
                 }
                 lastByLayer[layer] = Last(fix.lat, fix.lng, now, dbm)
-                for ((lat, lng, value) in points) {
+                for ((i, point) in points.withIndex()) {
+                    val (lat, lng, value) = point
+                    val exact = i == 0 && (fix.accuracyMeters ?: Float.MAX_VALUE) <= EXACT_ACCURACY_M
                     val key = "${floor(lat / GRID_LAT).toLong()}:${floor(lng / GRID_LNG).toLong()}:$layer${if (ca) "+" else ""}"
                     if (now - (lastRecorded[key] ?: 0) < REPEAT_MS) continue
                     lastRecorded[key] = now
                     // Near the start of this trip: never recorded at all.
                     if (isPrivate(lat, lng)) continue
-                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now, ca)
+                    added += CoverageSample(lat, lng, plmn.mcc, plmn.mnc, tech, band.label, value, now, ca, exact)
                 }
             }
         }
@@ -214,13 +221,14 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         runCatching { flush() }
     }
 
-    /** The time stays on the phone ([forDisk]); the server gets no timestamps. */
-    private fun encode(list: List<CoverageSample>, forDisk: Boolean = false) = JSONArray().apply {
+    /** The time stays on the phone ([forDisk]); the server gets no timestamps, and [CoverageSample.exact] only with the user's consent. */
+    internal fun encode(list: List<CoverageSample>, forDisk: Boolean = false) = JSONArray().apply {
         list.forEach {
             put(
                 JSONObject().put("lat", Math.round(it.lat * 1e5) / 1e5).put("lng", Math.round(it.lng * 1e5) / 1e5)
                     .put("mcc", it.mcc).put("mnc", it.mnc).put("tech", it.tech).put("band", it.band).put("rsrp", it.rsrp)
                     .apply { if (it.aggregated) put("ca", true) }
+                    .apply { if (it.exact && (forDisk || exactPlaces)) put("exact", true) }
                     .apply { if (forDisk) put("t", it.timeMillis) },
             )
         }
@@ -233,7 +241,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         return (0 until a.length()).mapNotNull { i ->
             runCatching {
                 val o = a.getJSONObject(i)
-                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"), o.optLong("t", loadedAt), o.optBoolean("ca"))
+                CoverageSample(o.getDouble("lat"), o.getDouble("lng"), o.getString("mcc"), o.getString("mnc"), o.getString("tech"), o.getString("band"), o.getInt("rsrp"), o.optLong("t", loadedAt), o.optBoolean("ca"), o.optBoolean("exact"))
             }.getOrNull()
         }
     }
@@ -247,6 +255,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         const val GRID_LAT = 0.001
         const val GRID_LNG = 0.0016
         private const val MAX_ACCURACY_M = 50f
+        private const val EXACT_ACCURACY_M = 15f
         private const val MAX_FIX_AGE_MS = 15_000L
         private const val MAX_SIGNAL_AGE_MS = 8_000L
         private const val REPEAT_MS = 10 * 60_000L

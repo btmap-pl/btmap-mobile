@@ -72,6 +72,7 @@ class BtmapApp : Application() {
                 val coverageDue = s.coverageConsent == true && core.coverage.pending > 0
                 if (due && (coverageDue || s.routeUpload) && canUpload(s.coverageMobileData)) {
                     core.coverage.privacyRadiusM = s.coveragePrivacyM
+                    core.coverage.exactPlaces = s.coverageExact == true
                     if (coverageDue) {
                         val sent = runCatching { core.coverage.upload(s.apiBaseUrl, account.rankingSession) }.getOrDefault(0)
                         core.coverageUploaded(sent)
@@ -84,6 +85,9 @@ class BtmapApp : Application() {
         }
         scope.launch {
             settings.settings.map { it.coveragePrivacyM }.distinctUntilChanged().collect { core.coverage.privacyRadiusM = it }
+        }
+        scope.launch {
+            settings.settings.map { it.coverageExact == true }.distinctUntilChanged().collect { core.coverage.exactPlaces = it }
         }
         // The background job follows the interval and the mobile data choice.
         scope.launch {

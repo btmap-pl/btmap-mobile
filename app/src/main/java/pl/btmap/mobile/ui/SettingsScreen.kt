@@ -1870,7 +1870,15 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
             "Востаннє btmap.pl не прийняв вимірювань: $refused. Зазвичай це означає, що GPS показував іншу країну.",
         ),
     )
-    if (settings.coverageConsent == true) CoverageSharingSettings(settings, onChange)
+    if (settings.coverageConsent == true) {
+        ToggleRow(
+            tr("Linia dokładnie na drodze", "Line right on the road", "Лінія точно на дорозі"),
+            if (settings.coverageExact == true) tr("Serwer pamięta średnie miejsce pomiarów do około 10 m", "The server remembers the average place to about 10 m", "Сервер пам'ятає середнє місце вимірювань до близько 10 м")
+            else tr("Serwer pamięta tylko kwadrat około 100 m", "The server remembers only a square of about 100 m", "Сервер пам'ятає лише квадрат близько 100 м"),
+            settings.coverageExact == true,
+        ) { on -> onChange { it.copy(coverageExact = on) } }
+        CoverageSharingSettings(settings, onChange)
+    }
     ToggleRow(
         tr("Trasa przy wyłączonym ekranie", "Route with the screen off"),
         tr("GPS co 5 s, gdy telefon jedzie — trasa bez dziur, trochę więcej baterii", "GPS every 5 s while the phone moves — a route without gaps, a little more battery"),
