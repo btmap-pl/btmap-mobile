@@ -261,8 +261,8 @@ private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settin
 @Composable
 private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOpen: (SettingsPage) -> Unit) {
     val accent = Btmap.colors.accent
-    val theme = when (settings.theme) { ThemeMode.SYSTEM -> "Auto"; ThemeMode.LIGHT -> tr("Jasny", "Light"); ThemeMode.DARK -> tr("Ciemny", "Dark") }
-    val language = when (settings.language) { AppLanguage.SYSTEM -> "Auto"; AppLanguage.PL -> "Polski"; AppLanguage.EN -> "English"; AppLanguage.UK -> "Українська" }
+    val theme = when (settings.theme) { ThemeMode.SYSTEM -> tr("Auto", "Auto"); ThemeMode.LIGHT -> tr("Jasny", "Light"); ThemeMode.DARK -> tr("Ciemny", "Dark") }
+    val language = when (settings.language) { AppLanguage.SYSTEM -> tr("Auto", "Auto"); AppLanguage.PL -> "Polski"; AppLanguage.EN -> "English"; AppLanguage.UK -> "Українська" }
     val notification = listOfNotNull(
         tr("sygnał", "signal").takeIf { settings.notificationSignal },
         tr("stacja", "station").takeIf { settings.notificationStation },
@@ -1746,14 +1746,14 @@ private fun AppearancePage(settings: Settings, onChange: ((Settings) -> Settings
     Spacer(Modifier.height(14.dp))
     Label(tr("Motyw", "Theme"))
     Segmented(
-        options = listOf(ThemeMode.SYSTEM to "Auto", ThemeMode.LIGHT to tr("Jasny", "Light"), ThemeMode.DARK to tr("Ciemny", "Dark")),
+        options = listOf(ThemeMode.SYSTEM to tr("Auto", "Auto"), ThemeMode.LIGHT to tr("Jasny", "Light"), ThemeMode.DARK to tr("Ciemny", "Dark")),
         selected = settings.theme,
         onSelect = { mode -> onChange { it.copy(theme = mode) } },
     )
     Spacer(Modifier.height(14.dp))
     Label(tr("Język", "Language"))
     Segmented(
-        options = listOf(AppLanguage.SYSTEM to "Auto", AppLanguage.PL to "PL", AppLanguage.EN to "EN", AppLanguage.UK to "UA"),
+        options = listOf(AppLanguage.SYSTEM to tr("Auto", "Auto"), AppLanguage.PL to "PL", AppLanguage.EN to "EN", AppLanguage.UK to "UA"),
         selected = settings.language,
         onSelect = { lang -> onChange { it.copy(language = lang) } },
     )

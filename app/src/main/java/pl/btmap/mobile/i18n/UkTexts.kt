@@ -593,6 +593,7 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "My position" to "Моє місце",
     "Your measurements are not being sent" to "Ваші вимірювання не надсилаються",
     "New" to "Новий",
+    "Auto" to "Авто",
     "Previous" to "Попередній",
     "Island on" to "Острів увімкнено",
     "Dynamic island" to "Динамічний острів",

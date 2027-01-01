@@ -144,12 +144,12 @@ internal fun NovaAppearance(settings: Settings, onChange: ((Settings) -> Setting
                 } else null,
                 {
                     Setting(tr("Motyw", "Theme")) {
-                        Choice(listOf(ThemeMode.SYSTEM to "Auto", ThemeMode.LIGHT to tr("Jasny", "Light"), ThemeMode.DARK to tr("Ciemny", "Dark")), settings.theme) { m -> onChange { it.copy(theme = m) } }
+                        Choice(listOf(ThemeMode.SYSTEM to tr("Auto", "Auto"), ThemeMode.LIGHT to tr("Jasny", "Light"), ThemeMode.DARK to tr("Ciemny", "Dark")), settings.theme) { m -> onChange { it.copy(theme = m) } }
                     }
                 },
                 {
                     Setting(tr("Język", "Language")) {
-                        Choice(listOf(AppLanguage.SYSTEM to "Auto", AppLanguage.PL to "PL", AppLanguage.EN to "EN", AppLanguage.UK to "UA"), settings.language) { l -> onChange { it.copy(language = l) } }
+                        Choice(listOf(AppLanguage.SYSTEM to tr("Auto", "Auto"), AppLanguage.PL to "PL", AppLanguage.EN to "EN", AppLanguage.UK to "UA"), settings.language) { l -> onChange { it.copy(language = l) } }
                     }
                 },
             ).toTypedArray(),
