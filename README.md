@@ -168,9 +168,6 @@ Without these properties the release build is left unsigned.
 
 ## Known limitations
 
-- **BTMap server:** this beta points at a local development server. Until the BTMap API is
-  publicly deployed, coverage uploads, the coverage map and the BTMap station source do not
-  work for testers. The BTSearch database, Live, Log and the tools work normally.
 - **Band locking** uses MediaTek modem commands. On Qualcomm, Exynos and other chips it may
   only limit network scans, or have no effect.
 - **Cell lock** needs root and a Qualcomm modem, and takes 4G and 5G cells only. It is experimental:
