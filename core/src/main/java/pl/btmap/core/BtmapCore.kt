@@ -61,8 +61,8 @@ data class LiveState(
     val dbCells: Map<pl.btmap.core.stations.DbCellKey, List<pl.btmap.core.stations.StationDb.CellRecord>> = emptyMap(),
     /** Nodes whose last online lookup failed (no connection, timeout); retried every 30 s. */
     val failedNodes: Set<NodeKey> = emptySet(),
-    /** GPS is jammed: it says a place in another country than the network's. [fix] never comes from it then. */
-    val gpsFalse: Boolean = false,
+    /** GPS is probably jammed: it says a place the phone cannot be at. [fix] never comes from it then. */
+    val gpsTrouble: pl.btmap.core.location.GpsTrouble? = null,
 ) {
     /**
      * The database row that describes this cell (TAC, PCI, channel), or null if unknown. A cell id
@@ -273,7 +273,7 @@ class BtmapCore(
                 monitor.snapshots().collect { snap ->
                     position.onNetworks(snap)
                     // The first position may be older than the first look at the network.
-                    _state.update { s -> s.copy(snapshot = snap, fix = s.fix?.takeIf { position.possible(it.lat, it.lng) || position.accept(it) }, gpsFalse = position.gpsFalse) }
+                    _state.update { s -> s.copy(snapshot = snap, fix = s.fix?.takeIf(position::recheck), gpsTrouble = position.trouble) }
                     // Every snapshot, not just the throttled samples: no change may slip through.
                     events.record(snap, _state.value.fix)
                     if (shouldSample(snap)) {
@@ -295,10 +295,10 @@ class BtmapCore(
                         if (route) ROUTE_PROVIDERS else m.locationProviders,
                         if (route) ROUTE_INTERVAL_MS else m.locationIntervalMs,
                         if (route) ROUTE_MIN_DISTANCE_M else m.locationMinDistanceM,
-                        position::accept,
+                        position,
                     ).catch { /* No location permission or providers off: keep cells running. */ }
                 }.collect { fix ->
-                    _state.update { it.copy(fix = fix, gpsFalse = position.gpsFalse) }
+                    _state.update { it.copy(fix = fix, gpsTrouble = position.trouble) }
                     coverage.follow(fix)
                     dictionary.here = fix.lat to fix.lng
                     // The route follows the position, not only cell reports: with the screen off
