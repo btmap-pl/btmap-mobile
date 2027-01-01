@@ -6,6 +6,12 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Coverage line right on the road.** btmap.pl kept only squares of about 100 m, so on bends the line
+  left the road. Users who share coverage are asked once whether the server may also remember the average
+  place of the measurements in a square, to about 10 m. Without that consent nothing changes. Settings →
+  Measurements turns it on and off.
+
 ### Fixed
 - **Jammed GPS that stays in the country.** Until now a false position was noticed only when it was
   in another country. Now a jump to a place the phone could not have reached, for example from Kyiv

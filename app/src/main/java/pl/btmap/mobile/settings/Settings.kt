@@ -72,6 +72,8 @@ data class Settings(
     val routeScreenOff: Boolean = true,
     /** Sharing coverage measurements: null = not asked yet. */
     val coverageConsent: Boolean? = null,
+    /** The server may remember where in its ~100 m square a measurement was, to about 10 m: null = not asked yet. */
+    val coverageExact: Boolean? = null,
     /** Coverage uploads over mobile data (4G/5G) too, not only Wi-Fi. */
     val coverageMobileData: Boolean = true,
     /** Measurements within this radius of a trip start or a long stop are never sent (100–300 m). */
@@ -162,6 +164,7 @@ class SettingsStore(context: Context) {
             cellLockRelease = prefs.getBoolean("cellLockRelease", d.cellLockRelease),
             routeScreenOff = prefs.getBoolean("routeScreenOff", d.routeScreenOff),
             coverageConsent = if (prefs.contains("coverageConsent")) prefs.getBoolean("coverageConsent", false) else null,
+            coverageExact = if (prefs.contains("coverageExact")) prefs.getBoolean("coverageExact", false) else null,
             coverageMobileData = prefs.getBoolean("coverageMobileData", d.coverageMobileData),
             coveragePrivacyM = prefs.getInt("coveragePrivacyM", d.coveragePrivacyM).takeIf { it in Settings.PRIVACY_OPTIONS } ?: d.coveragePrivacyM,
             coverageUploadMinutes = prefs.getInt("coverageUploadMinutes", d.coverageUploadMinutes).takeIf { it in Settings.UPLOAD_OPTIONS } ?: d.coverageUploadMinutes,
@@ -208,6 +211,7 @@ class SettingsStore(context: Context) {
             .putLong("routeUploadSince", s.routeUploadSince)
             .apply { if (s.liveSlot == null) remove("liveSlot") else putInt("liveSlot", s.liveSlot) }
             .apply { if (s.coverageConsent == null) remove("coverageConsent") else putBoolean("coverageConsent", s.coverageConsent) }
+            .apply { if (s.coverageExact == null) remove("coverageExact") else putBoolean("coverageExact", s.coverageExact) }
             .apply()
     }
 

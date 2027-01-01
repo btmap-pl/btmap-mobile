@@ -27,6 +27,7 @@ import pl.btmap.core.BtmapCore
 import pl.btmap.core.telephony.CellMonitor
 import pl.btmap.mobile.ui.AppShell
 import pl.btmap.mobile.ui.CoverageConsentDialog
+import pl.btmap.mobile.ui.ExactPlacesDialog
 import pl.btmap.mobile.ui.PermissionScreen
 import pl.btmap.mobile.ui.nova.appPalette
 import pl.btmap.mobile.ui.theme.BtmapTheme
@@ -108,6 +109,9 @@ private fun Root(core: BtmapCore, settings: Settings, onSettingsChange: ((Settin
         // Asked once: may BTMap use this phone's measurements for the shared coverage map?
         if (settings.coverageConsent == null) {
             CoverageConsentDialog { yes -> onSettingsChange { it.copy(coverageConsent = yes) } }
+        } else if (settings.coverageConsent == true && settings.coverageExact == null) {
+            // Also asked those who agreed earlier: back then only the square was to be kept.
+            ExactPlacesDialog { yes -> onSettingsChange { it.copy(coverageExact = yes) } }
         }
     }
 }
