@@ -6,6 +6,14 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Jammed GPS that stays in the country.** Until now a false position was noticed only when it was
+  in another country. Now a jump to a place the phone could not have reached, for example from Kyiv
+  to Crimea in a second, is dropped as well, and so is a GPS position that the network and Wi-Fi deny
+  when recording starts. The position then comes from the network and Wi-Fi, and the map says so.
+- A jammed GPS that is also wrong about the time no longer stops routes and coverage from being
+  recorded.
+
 ## [2.0.0-beta] - 2027-01-01
 
 The version after 0.1.0-beta.23. Betas are no longer counted: the next ones are 2.1, 2.2 and so on.

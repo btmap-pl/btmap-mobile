@@ -88,6 +88,7 @@ import org.osmdroid.views.overlay.TilesOverlay
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
 import pl.btmap.core.location.GeoFix
+import pl.btmap.core.location.GpsTrouble
 import pl.btmap.core.model.CellIdentity
 import pl.btmap.core.model.Plmn
 import pl.btmap.core.radio.Operators
@@ -401,7 +402,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             NovaSwitch(MapMode.entries.map { it to if (it == MapMode.STATIONS) tr("Stacje", "Stations") else it.label }, mode, { mode = it })
-            if (state.gpsFalse) MapNote(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
+            state.gpsTrouble?.let { MapNote(gpsTroubleText(it, state.fix?.provider.let { p -> p != null && p != "gps" })) }
             if (mode == MapMode.COVERAGE) {
                 CoverageChips(networks, operator, { operator = it; layerKey = "" }, layers[operator].orEmpty().map { "${it.tech}|${it.band}" to "${it.tech} ${it.band}" }, layerKey, legend.keys, style, ::colourBy) { layerKey = it }
             } else {
@@ -516,7 +517,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
                 if (trip != null && !routeTouched) MapHint(tr("Dotknij trasy, aby zobaczyć komórkę i sygnał w tym miejscu", "Tap the route to see the cell and signal at that place"))
             }
 
-            if (state.gpsFalse) MapHint(gpsFalseText(state.fix?.provider.let { it != null && it != "gps" }))
+            state.gpsTrouble?.let { MapHint(gpsTroubleText(it, state.fix?.provider.let { p -> p != null && p != "gps" })) }
             // Out of the way while a point's card is open: small screens have little map left.
             if (mode == MapMode.STATIONS && localLabel != null && point == null) {
                 SourceSwitch(showLocal, localLabel, stationsLoading) { showLocal = it }
@@ -1294,6 +1295,9 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
 }
 
 /** Said while GPS is jammed; [placed]: the phone still knows its place from the network and Wi-Fi. */
-private fun gpsFalseText(placed: Boolean): String =
-    if (placed) tr("GPS pokazuje inny kraj niż sieć, pewnie jest zakłócany. Położenie podaje sieć i Wi-Fi.", "GPS shows another country than the network, it is probably jammed. The position comes from the network and Wi-Fi.")
+private fun gpsTroubleText(trouble: GpsTrouble, placed: Boolean): String = when (trouble) {
+    GpsTrouble.COUNTRY -> if (placed) tr("GPS pokazuje inny kraj niż sieć, pewnie jest zakłócany. Położenie podaje sieć i Wi-Fi.", "GPS shows another country than the network, it is probably jammed. The position comes from the network and Wi-Fi.")
     else tr("GPS pokazuje inny kraj niż sieć, pewnie jest zakłócany. Włącz w telefonie dokładność lokalizacji, wtedy położenie poda sieć i Wi-Fi.", "GPS shows another country than the network, it is probably jammed. Turn on location accuracy in the phone's settings, then the network and Wi-Fi will give the position.")
+    GpsTrouble.PLACE -> if (placed) tr("GPS pokazuje inne miejsce niż sieć i Wi-Fi, pewnie jest zakłócany. Położenie podaje sieć i Wi-Fi.", "GPS shows another place than the network and Wi-Fi, it is probably jammed. The position comes from the network and Wi-Fi.")
+    else tr("GPS przeskoczył tam, gdzie telefon nie mógł się znaleźć, pewnie jest zakłócany. Włącz w telefonie dokładność lokalizacji, wtedy położenie poda sieć i Wi-Fi.", "GPS jumped to a place the phone could not have reached, it is probably jammed. Turn on location accuracy in the phone's settings, then the network and Wi-Fi will give the position.")
+}
