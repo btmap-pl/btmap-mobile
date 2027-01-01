@@ -76,7 +76,7 @@ data class Settings(
     val coverageExact: Boolean? = null,
     /** Coverage uploads over mobile data (4G/5G) too, not only Wi-Fi. */
     val coverageMobileData: Boolean = true,
-    /** Measurements within this radius of a trip start or a long stop are never sent (100–300 m). */
+    /** Measurements within this radius of a trip start or a long stop are never sent (50–300 m). */
     val coveragePrivacyM: Int = 100,
     /** How often queued measurements are sent, in minutes (10 min – 1 h). */
     val coverageUploadMinutes: Int = 10,
@@ -88,7 +88,7 @@ data class Settings(
     companion object {
         val REFRESH_OPTIONS = listOf(1_000L, 2_000L, 5_000L)
         val FINE_REFRESH_OPTIONS = listOf(0L, 1_000L, 500L, 250L)
-        val PRIVACY_OPTIONS = listOf(100, 200, 300)
+        val PRIVACY_OPTIONS = listOf(50, 100, 200, 300)
         val UPLOAD_OPTIONS = listOf(10, 15, 30, 60)
         val DB_REFRESH_OPTIONS: List<Pair<Int, String>>
             get() = listOf(
