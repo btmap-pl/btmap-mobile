@@ -174,4 +174,14 @@ class PositionCheckTest {
         assertNull(check.trouble)
         assertTrue(at(kyivNear, "fused"))
     }
+
+    @Test
+    fun `a clock set back during a drive does not turn a true GPS down`() {
+        on(sim(Plmn("260", "06")))
+        var lat = 52.0
+        assertTrue(at(lat to 21.0, "network", 30f)); assertTrue(at(lat to 21.0))
+        now -= 3_600_000L
+        // 100 km/h for over an hour, past the moment the clock was set back at.
+        repeat(400) { after(10); lat += 10 * 28.0 / 111_320; assertTrue("after ${it * 10} s", at(lat to 21.0)); assertNull(check.trouble) }
+    }
 }

@@ -74,7 +74,7 @@ class PositionCheck(private val clock: () -> Long = System::currentTimeMillis) {
                 trouble = when { ok -> null; inCountry -> GpsTrouble.PLACE; else -> GpsTrouble.COUNTRY }
                 if (ok) {
                     if (witness(fix)?.let { agree(it, fix) } == true) confirmed = true
-                    if (trusted.let { it == null || it.timeMillis <= fix.timeMillis }) trusted = fix
+                    if (replaces(trusted, fix)) trusted = fix
                 }
                 ok
             }
@@ -85,7 +85,7 @@ class PositionCheck(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     private fun onNetworkPosition(fix: GeoFix) {
-        if (network.let { it == null || it.timeMillis <= fix.timeMillis }) network = fix
+        if (replaces(network, fix)) network = fix
         val gps = trusted ?: return
         // Recording began while GPS was already jammed: nothing but GPS itself has ever spoken for its place.
         if (!confirmed && isWitness(fix) && !agree(fix, gps)) {
@@ -93,6 +93,9 @@ class PositionCheck(private val clock: () -> Long = System::currentTimeMillis) {
             trouble = GpsTrouble.PLACE
         }
     }
+
+    /** Remembered positions can arrive after newer ones. One from the future means that the phone's clock was set back. */
+    private fun replaces(old: GeoFix?, fix: GeoFix) = old == null || old.timeMillis <= fix.timeMillis || old.timeMillis > clock()
 
     private fun believable(fix: GeoFix): Boolean {
         val before = trusted
