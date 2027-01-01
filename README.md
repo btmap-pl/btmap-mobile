@@ -1,79 +1,91 @@
 # BTMap Mobile
 
-A cell monitoring app for Android, built for Polish mobile networks and integrated with
-[BTMap](https://github.com/btmap-pl/btmapv2), the map of base stations in Poland.
+[![CI](https://github.com/btmap-pl/btmap-mobile/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/btmap-pl/btmap-mobile/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/btmap-pl/btmap-mobile)](https://github.com/btmap-pl/btmap-mobile/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-BTMap Mobile reads what the modem actually reports: serving and neighbour cells, carrier
-aggregation, signal quality and the base station you are connected to. It has its own core
-(no third-party monitoring libraries), a modern light and dark interface, and optional
-modem tools through [Shizuku](https://shizuku.rikka.app/).
+**See which mobile base station your phone is using, and what the modem really reports.**
 
-> **Status: beta.** The app is tested on a POCO X6 Pro (MediaTek, HyperOS) and a Samsung
-> Galaxy A22 5G (Android 13). Other phones should work for monitoring; modem tools such as
-> band locking currently target MediaTek. See [Known limitations](#known-limitations).
+BTMap Mobile is an open-source cell monitor for Android 9 and newer, in English, Polish and
+Ukrainian. It shows serving and neighbour cells, carrier aggregation and signal quality, finds the
+station on the map, and can share anonymous coverage measurements with [btmap.pl](https://btmap.pl),
+whose [source](https://github.com/btmap-pl/btmapv2) is open as well. It reads the modem with its own
+code, without third-party monitoring libraries.
+
+| Live | Map | Log |
+|---|---|---|
+| ![Live screen with the signal, bands and station](docs/images/live.webp) | ![Map with the stations in use](docs/images/map.webp) | ![Log of cells](docs/images/log.webp) |
+
+The pictures show made-up cells, stations and addresses.
+
+**[Download the latest version](https://github.com/btmap-pl/btmap-mobile/releases/latest)** ·
+[Changelog](CHANGELOG.md) · [Report a bug](https://github.com/btmap-pl/btmap-mobile/issues/new/choose) ·
+[Contribute](CONTRIBUTING.md)
+
+> **Status: beta.** Used daily on a POCO X6 Pro (MediaTek, HyperOS) and a Samsung Galaxy A22 5G
+> (Android 13), and tried by testers in Poland, Romania and Ukraine. Some modem tools work only on
+> certain chips, see [Known limitations](#known-limitations).
 
 ## Features
 
 ### Live
 - Every SIM at once: LTE, 5G NR (NSA and SA), UMTS and GSM.
-- Serving cell with eNB/gNB, CID, PCI, TAC/LAC, (E/NR/U)ARFCN, band, frequency and bandwidth.
-- **Carrier aggregation** read from the modem (PhysicalChannelConfig), not guessed from a
-  database: each component carrier with its own band, bandwidth and signal (RSRP, RSRQ, SNR).
-- Real SNR values; vendor placeholder values (for example MIUI's TA 1282 or −44 dBm) are
-  filtered out instead of being shown as measurements.
-- Station name and address for the serving cell and for neighbours, on 2G, 3G, 4G and 5G.
-- Distance estimate from Timing Advance.
-- Neighbour cell list (can be hidden).
+- Serving cell with eNB/gNB, CID, PCI, TAC/LAC, channel, band, frequency and bandwidth.
+- **Carrier aggregation** read from the modem, not guessed from a database: each carrier with its
+  own band, bandwidth and signal.
+- **MIMO and modulation** of the bands in use, on MediaTek phones without root and on rooted
+  Qualcomm phones.
+- Placeholder values of phone makers (for example MIUI's TA 1282 or −44 dBm) are left out instead of
+  being shown as measurements.
+- Station name and address for the serving cell and its neighbours. When a match is uncertain, the
+  cell stays on the list without a name.
 
 ### Map
-- **Stations:** base stations around you, with the station you are connected to highlighted.
-- **Coverage:** a crowdsourced coverage map built from users' measurements, drawn as
-  coverage areas per operator and band. The same layer is available on the BTMap website.
+- **Stations** around you, with the ones you are connected to highlighted. Stations, photos and
+  comments can be added from the phone with a BTMap account.
+- **Coverage** from users' measurements, by network, signal or technology. The same layer is on the
+  website.
+- **Routes:** record a trip and see the signal, cell and station at every point, for both SIMs.
+  Routes can be sent to your own account and opened in the log analyser of btmap.pl.
 
 ### Log
-- **Cells:** every cell the phone was connected to, stored on the device, with full details
-  (identifiers, bands, signal, station, time).
-- **History:** a timeline of changes, such as a new cell, a PCI or band change, aggregation
-  starting or stopping, or losing service.
+- **Cells:** every cell the phone was connected to, with its identifiers, bands, signal, station and
+  time.
+- **History:** a new cell, a PCI or band change, aggregation starting or stopping, losing service.
 
-### Background monitoring
-- A foreground service with a notification showing the current bands and station.
-- Battery-aware: live refresh while the app is open, lighter polling with the screen on,
-  and an idle mode with the screen off (no own GPS, sparse polling, no wake lock). There is
-  no switch for it; the app adjusts on its own.
+### In the background
+- A notification with the current bands and station, and an optional **dynamic island** at the top of
+  the screen.
+- Battery-aware: live refresh while the app is open, lighter polling with the screen on, and an idle
+  mode with the screen off.
 
 ### Station database
-- Choose a source: **BTSearch** (default) or **BTMap** (community data, without UKE records).
-- Download per operator (Plus, Play, T-Mobile, Orange, NetWorks!) and refresh automatically
-  every day, week or month, optionally on Wi-Fi only.
-- Operators that are already up to date are not downloaded again.
-- Lookups work offline once the database is downloaded.
+- Station data of **BTSearch** can be downloaded per operator for use without a connection, and
+  refreshed every day, week or month. Stations of **BTMap** appear on the map by themselves.
 
-### Tools (Shizuku)
-With Shizuku running and BTMap authorised in it:
-- **Band locking** for LTE and 5G NR, using bands the modem reports as supported. Saved,
-  named band configurations. One-tap reset to the phone's default bands. The app checks that
-  the modem really applied the lock and tells you if it did not.
-- **Network mode:** 5G/4G/3G/2G combinations, including a real 5G SA mode on MediaTek, with
-  automatic fallback if the phone loses service.
-- Grants itself the `DUMP` permission, so aggregation details work without a computer.
+### Tools
+With [Shizuku](https://shizuku.rikka.app/) running and BTMap allowed in it:
+- **Band locking** for LTE and 5G NR, with named sets of bands and one tap to go back. The app checks
+  that the modem applied the lock and says so if it did not.
+- **Network mode:** combinations of 5G, 4G, 3G and 2G, including real 5G SA on MediaTek, with a
+  return to automatic if the phone loses service.
 
-### Settings
-Grouped into categories: appearance (system, light or dark theme; Polish or English, by
-default following the phone), Live screen, notification,
-station database, tools, band locking, coverage sharing and about (including a diagnostics
-export for bug reports).
+With root and a Snapdragon phone, both experimental:
+- **Cell lock** for 4G and 5G, several cells at once. Read the
+  [limitations](#known-limitations) first: the phone can lose service, also for emergency calls.
+- **Signal to a tenth of a decibel**, up to four times a second.
 
 ## Requirements
 
-- Android 12 (API 31) or newer.
+- Android 12 or newer for the **modern** APK, Android 9 to 11 for the **legacy** one.
 - Location permission (Android requires it to read cell information).
-- Optional: [Shizuku](https://shizuku.rikka.app/) for the modem tools.
+- Optional: [Shizuku](https://shizuku.rikka.app/) or root for the tools above.
 
 ## Installing the beta
 
-1. Download `BTMap-<version>.apk` from the
-   [Releases](https://github.com/btmap-pl/btmap-mobile/releases) page.
+1. Download the APK from the [latest release](https://github.com/btmap-pl/btmap-mobile/releases/latest):
+   `BTMap-<version>-modern.apk` for Android 12 and newer, `BTMap-<version>-legacy.apk` for Android 9
+   to 11.
 2. Open it on the phone and allow installing from that source.
 3. Grant location and notification permissions when asked.
 
@@ -106,18 +118,18 @@ sdkmanager "ndk;30.0.16248370"
 ```
 
 ```bash
-./gradlew :core:testDebugUnitTest :modem:testDebugUnitTest :app:assembleDebug
+./gradlew :core:testDebugUnitTest :modem:testDebugUnitTest :app:assembleModernDebug
 ```
 
 ```bash
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+adb install -r -g app/build/outputs/apk/modern/debug/app-modern-debug.apk
 ```
 
 ### BTMap server address
 
-The BTMap API address is set with `btmap.apiBaseUrl` in `gradle.properties`. The default
-points at a local [btmapv2](https://github.com/btmap-pl/btmapv2) development server on
-port 3001. With the phone on USB:
+The address is set with `btmap.apiBaseUrl` in `gradle.properties` and points at
+[btmap.pl](https://btmap.pl). To use a local [btmapv2](https://github.com/btmap-pl/btmapv2) server
+instead, set it to `http://127.0.0.1:3001` and connect the phone over USB:
 
 ```bash
 adb reverse tcp:3001 tcp:3001
@@ -136,7 +148,7 @@ BTMAP_KEY_PASSWORD=...
 ```
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleModernRelease :app:assembleLegacyRelease
 ```
 
 Without these properties the release build is left unsigned.
@@ -182,11 +194,13 @@ Without these properties the release build is left unsigned.
 - Secondary carrier signal depends on what the vendor exposes; some phones report only the
   primary carrier.
 
-## Reporting bugs
+## Contributing
 
-Open an [issue](https://github.com/btmap-pl/btmap-mobile/issues) with your phone model,
-Android version and operator. Settings → About → **Save diagnostics** creates a file you can
-attach.
+Bug reports, translations, station data and code are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+For a bug, open an [issue](https://github.com/btmap-pl/btmap-mobile/issues/new/choose) with your phone
+model, Android version and operator. Settings → About → **Save diagnostics** makes a file that helps,
+but issues are public: look through it first and do not post anything that shows where you live.
+Security problems go through the [security policy](.github/SECURITY.md).
 
 ## License
 
