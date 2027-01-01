@@ -11,6 +11,9 @@ All notable changes to BTMap Mobile are documented here. The format follows
   left the road. Users who share coverage are asked once whether the server may also remember the average
   place of the measurements in a square, to about 10 m. Without that consent nothing changes. Settings →
   Measurements turns it on and off.
+- **Privacy zone of 50 m**, next to 100, 200 and 300 m. The default stays 100 m. With 50 m the app says
+  that where houses are few, the start of the line can give away which one is yours.
+- Metres, minutes and hours in Settings → Measurements are written in Ukrainian in the Ukrainian app.
 
 ### Fixed
 - **Jammed GPS that stays in the country.** Until now a false position was noticed only when it was

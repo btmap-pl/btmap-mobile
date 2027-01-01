@@ -44,7 +44,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
     /** Trip starts and stops: measurements near them are never uploaded. */
     val privacy = PrivacyZones(File(file.parentFile, "coverage-private-places.json"))
 
-    /** Radius around private places, in metres (100–300). */
+    /** Radius around private places, in metres (50–300). */
     @Volatile var privacyRadiusM: Int = PrivacyZones.DEFAULT_RADIUS_M
 
     /** The user agreed that the server remembers where in its square a measurement was, to about 10 m. */
