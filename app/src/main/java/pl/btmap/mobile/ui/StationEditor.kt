@@ -122,11 +122,19 @@ private val TECHS = listOf("5G", "LTE", "UMTS", "GSM")
 
 /** Band codes the server's band plan understands, with a readable label. */
 private val BAND_OPTIONS: Map<String, List<Pair<String, String>>> = mapOf(
-    "LTE" to listOf("b28" to "700 MHz · B28", "b20" to "800 MHz · B20", "b8" to "900 MHz · B8", "b3" to "1800 MHz · B3", "b1" to "2100 MHz · B1", "b40" to "2300 TDD · B40", "b7" to "2600 MHz · B7", "b38" to "2600 TDD · B38"),
-    "5G" to listOf("n28" to "700 MHz · n28", "n20" to "800 MHz · n20", "n8" to "900 MHz · n8", "n3" to "1800 MHz · n3", "n1" to "2100 MHz · n1", "n38" to "2600 TDD · n38", "n78" to "3500 MHz · n78"),
+    "LTE" to listOf("b28" to "700 MHz · B28", "b20" to "800 MHz · B20", "b8" to "900 MHz · B8", "b3" to "1800 MHz · B3", "b1" to "2100 MHz · B1", "b40" to "2300 TDD · B40", "b7" to "2600 MHz · B7", "b38" to "2600 TDD · B38", "b41" to "2600 TDD · B41"),
+    "5G" to listOf("n28" to "700 MHz · n28", "n20" to "800 MHz · n20", "n8" to "900 MHz · n8", "n3" to "1800 MHz · n3", "n1" to "2100 MHz · n1", "n38" to "2600 TDD · n38", "n41" to "2600 TDD · n41", "n78" to "3500 MHz · n78"),
     "UMTS" to listOf("B8" to "900 MHz · B8", "B1" to "2100 MHz · B1"),
     "GSM" to listOf("GSM900" to "900 MHz", "GSM1800" to "1800 MHz · DCS"),
 )
+
+/** The bands used in Egypt; B41 and n41 are offered only there. */
+private val EGYPTIAN_BANDS = setOf("b28", "b8", "b3", "b1", "b41", "n41", "n78", "B8", "B1", "GSM900", "GSM1800")
+
+/** The bands to choose from in a country, as its band plan on btmap.pl has them. */
+private fun bandOptions(tech: String, country: Countries.Country?): List<Pair<String, String>> = BAND_OPTIONS.getValue(tech).filter { (code, _) ->
+    if (country == Countries.Country.EG) code in EGYPTIAN_BANDS else code != "b41" && code != "n41"
+}
 
 private val MAST_TYPES = listOf(
     "Nieznany", "Wieża kratowa", "Wieża rurowa", "Wieża strunobetonowa", "Maszt z odciągami", "Dach budynku", "Komin",
@@ -252,7 +260,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
 
     // Outside Poland there is no station registry, so BTMap gives the station its own ID.
     androidx.compose.runtime.LaunchedEffect(country, operator, step) {
-        if (step >= 1 && country != null && country != Countries.Country.PL && (stationId.isBlank() || stationId.matches(Regex("BT_(RO|UA)_\\d+")))) {
+        if (step >= 1 && country != null && country != Countries.Country.PL && (stationId.isBlank() || stationId.matches(Regex("BT_[A-Z]{2}_\\d+")))) {
             val node = live.firstOrNull { it.tech == "LTE" && it.nodeId.isNotEmpty() }?.nodeId
             val number = node ?: (((lat * 1e4).toLong() * 31 + (lng * 1e4).toLong()).mod(900_000L) + 100_000L).toString()
             stationId = "BT_${country.name}_$number"
@@ -263,7 +271,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
     val blocker: String? = when (step) {
         0 -> if (operator == null) tr("Wybierz operatora.", "Pick the operator.") else null
         1 -> when {
-            country == null -> tr("Pozycja musi być w Polsce, Rumunii albo na Ukrainie.", "The position must be in Poland, Romania or Ukraine.")
+            country == null -> tr("Pozycja musi być w Polsce, w Rumunii, na Ukrainie albo w Egipcie.", "The position must be in Poland, Romania, Ukraine or Egypt.")
             city.trim().length < 3 -> tr("Podaj miejscowość.", "Enter the town.")
             stationId.isBlank() -> tr("Wybierz punkt UKE na mapie albo wpisz numer stacji.", "Pick a UKE point on the map or enter the station ID.")
             else -> null
@@ -403,7 +411,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                             Text(
                                                 when (country) {
                                                     Countries.Country.PL -> tr("Polska", "Poland"); Countries.Country.RO -> tr("Rumunia", "Romania")
-                                                    Countries.Country.UA -> tr("Ukraina", "Ukraine"); null -> tr("Poza obsługiwanymi krajami", "Outside the supported countries")
+                                                    Countries.Country.UA -> tr("Ukraina", "Ukraine"); Countries.Country.EG -> tr("Egipt", "Egypt"); null -> tr("Poza obsługiwanymi krajami", "Outside the supported countries")
                                                 },
                                                 style = MaterialTheme.typography.bodySmall, color = if (country == null) colors.bad else colors.muted,
                                             )
@@ -459,7 +467,7 @@ internal fun StationEditor(start: EditorStart, sims: List<SimState>, fix: GeoFix
                                 }
                             }
                             cells.forEach { cell ->
-                                CellSummary(cell, open = openCell === cell, onToggle = { openCell = if (openCell === cell) null else cell }, onDelete = { cells.remove(cell); if (openCell === cell) openCell = null })
+                                CellSummary(cell, country, open = openCell === cell, onToggle = { openCell = if (openCell === cell) null else cell }, onDelete = { cells.remove(cell); if (openCell === cell) openCell = null })
                             }
                             OutlinedButton(onClick = { EditCell("LTE", "b3").also { cells.add(it); openCell = it } }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                 Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
@@ -605,7 +613,7 @@ private fun bandLabel(c: EditCell): String =
 /** One cell as a card: what it is and its numbers; tapping opens the fields to correct it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CellSummary(cell: EditCell, open: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun CellSummary(cell: EditCell, country: Countries.Country?, open: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
     val colors = Btmap.colors
     // Band only is fine; the card just says which numbers are still unknown.
     val incomplete = false
@@ -634,26 +642,26 @@ private fun CellSummary(cell: EditCell, open: Boolean, onToggle: () -> Unit, onD
             }
             IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, tr("Usuń komórkę", "Remove cell"), tint = colors.faint) }
         }
-        AnimatedVisibility(open) { CellFields(cell) }
+        AnimatedVisibility(open) { CellFields(cell, country) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CellFields(cell: EditCell) {
+private fun CellFields(cell: EditCell, country: Countries.Country?) {
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             TECHS.forEachIndexed { i, t ->
                 SegmentedButton(
                     selected = cell.tech == t,
-                    onClick = { if (cell.tech != t) { cell.tech = t; cell.band = BAND_OPTIONS.getValue(t).first().first } },
+                    onClick = { if (cell.tech != t) { cell.tech = t; cell.band = bandOptions(t, country).first().first } },
                     shape = SegmentedButtonDefaults.itemShape(i, TECHS.size),
                     icon = {},
                 ) { Text(t, style = MaterialTheme.typography.labelLarge) }
             }
         }
-        val options = BAND_OPTIONS.getValue(cell.tech)
-        Picker(tr("Pasmo", "Band"), options.firstOrNull { it.first == cell.band }?.second ?: cell.band, options.map { it.second }) { label ->
+        val options = bandOptions(cell.tech, country)
+        Picker(tr("Pasmo", "Band"), BAND_OPTIONS[cell.tech]?.firstOrNull { it.first == cell.band }?.second ?: cell.band, options.map { it.second }) { label ->
             options.firstOrNull { it.second == label }?.let { cell.band = it.first }
         }
         val nodeLabel = when (cell.tech) { "5G" -> "gNB"; "LTE" -> "eNB"; "UMTS" -> "RNC"; else -> null }
@@ -819,10 +827,10 @@ private fun SitePickerMap(
             mapView.onDetach()
         }
     }
-    // Follow position changes made outside the map (my position, a picked point).
+    // The map stays still when the pin is put somewhere on it; a place out of sight (my position) is brought into view.
     androidx.compose.runtime.LaunchedEffect(lat, lng) {
-        val c = mapView.mapCenter
-        if (kotlin.math.abs(c.latitude - lat) > 0.0005 || kotlin.math.abs(c.longitude - lng) > 0.0005) mapView.controller.animateTo(org.osmdroid.util.GeoPoint(lat, lng))
+        val pin = org.osmdroid.util.GeoPoint(lat, lng)
+        if (!mapView.boundingBox.contains(pin)) mapView.controller.animateTo(pin)
         mapView.invalidate()
     }
 

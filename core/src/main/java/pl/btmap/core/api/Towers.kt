@@ -76,6 +76,12 @@ data class TowerBand(
     val earfcn: Int?,
     val azimuth: Int?,
 ) {
+    /** The frequency alone: UKE has "1800", community stations "1800 (b3)" or "2600 TDD (b41)". */
+    val mhz: String get() = Regex("^\\d+").find(band)?.value ?: band
+
+    /** The 3GPP band written in the label, "b41" or "n78"; null for a UKE entry, which has the frequency only. */
+    val code: String? get() = Regex("(?:^|\\()([bn]\\d+)", RegexOption.IGNORE_CASE).find(band)?.groupValues?.get(1)?.lowercase()
+
     companion object {
         fun parse(o: JSONObject) = TowerBand(
             tech = o.optString("tech").let { if (it == "NR") "5G" else it },

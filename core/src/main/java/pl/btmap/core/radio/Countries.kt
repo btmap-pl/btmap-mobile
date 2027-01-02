@@ -3,10 +3,11 @@ package pl.btmap.core.radio
 /**
  * Countries with BTMap station and coverage data, and which one a point lies in. Same boxes and
  * coarse borders as btmap.pl (shared/countries.ts): Poland, Romania and Ukraine overlap in their
- * boxes, so the shared borders (Bug, Romania's north, the Prut and the Danube) decide.
+ * boxes, so the shared borders (Bug, Romania's north, the Prut and the Danube) decide. Egypt's box
+ * holds parts of its neighbours, so its borders with them are drawn as well.
  */
 object Countries {
-    enum class Country(val mcc: String) { PL("260"), RO("226"), UA("255") }
+    enum class Country(val mcc: String) { PL("260"), RO("226"), UA("255"), EG("602") }
 
     private class Box(val south: Double, val north: Double, val west: Double, val east: Double)
 
@@ -14,6 +15,7 @@ object Countries {
         Country.PL to Box(49.0, 55.0, 14.0, 24.5),
         Country.RO to Box(43.6, 48.3, 20.2, 29.8),
         Country.UA to Box(44.3, 52.4, 22.1, 40.3),
+        Country.EG to Box(22.0, 31.7, 24.7, 36.9),
     )
 
     /** Poland–Ukraine border as (lat, lng). */
@@ -24,6 +26,14 @@ object Countries {
     private val RO_PRUT = listOf(45.47 to 28.2, 46.0 to 28.12, 46.5 to 28.22, 46.9 to 28.05, 47.2 to 27.8, 47.5 to 27.45, 47.9 to 27.0, 48.26 to 26.63)
     /** The Danube's Chilia arm as (lng, lat). */
     private val RO_DANUBE = listOf(28.2 to 45.47, 28.35 to 45.33, 28.6 to 45.29, 28.83 to 45.32, 29.27 to 45.41, 29.6 to 45.38, 29.75 to 45.2)
+
+    /** Egypt's border with Libya, from the desert to the sea at Sallum, as (lat, lng). */
+    private val EG_WEST = listOf(29.24 to 25.0, 30.04 to 24.7, 30.66 to 24.95, 31.09 to 24.8, 31.57 to 25.13)
+    /** The middle of the Red Sea and of the Gulf of Aqaba, then the land border from Taba to Rafah, as (lat, lng). */
+    private val EG_EAST = listOf(
+        22.0 to 37.4, 24.0 to 36.3, 26.0 to 35.2, 27.5 to 34.6, 28.0 to 34.5, 28.5 to 34.65, 29.0 to 34.78, 29.35 to 34.87, 29.49 to 34.905,
+        31.22 to 34.27, 31.33 to 34.22, 31.7 to 34.0,
+    )
 
     /** Second coordinate of a border line at [x], from points sorted by their first coordinate. */
     private fun along(points: List<Pair<Double, Double>>, x: Double): Double {
@@ -45,6 +55,7 @@ object Countries {
             else -> true
         }
         Country.UA -> true
+        Country.EG -> lng >= along(EG_WEST, lat) && lng <= along(EG_EAST, lat)
     }
 
     fun at(lat: Double, lng: Double): Country? = BOXES.entries.firstOrNull { (c, b) ->

@@ -32,6 +32,11 @@ object Operators {
         Operator(Plmn("255", "06"), "lifecell", "lifecell", 0xFFF5B800),
         // 3Mob: a virtual operator on Vodafone's network.
         Operator(Plmn("255", "07"), "Vodafone UA", "3Mob (Vodafone)", 0xFFE60000),
+        // Egypt (MCC 602). Etisalat in its older green: the red of e& is Vodafone's on the map.
+        Operator(Plmn("602", "01"), "Orange EG", "Orange", 0xFFFF7900),
+        Operator(Plmn("602", "02"), "Vodafone EG", "Vodafone", 0xFFE60000),
+        Operator(Plmn("602", "03"), "Etisalat EG", "Etisalat", 0xFF7AB800),
+        Operator(Plmn("602", "04"), "WE", "WE", 0xFF8A4FD0),
     ).associateBy { it.plmn.numeric }
 
     /** Main networks of a country, in the order the coverage map lists them. */
@@ -39,6 +44,7 @@ object Operators {
         "260" to listOf("01", "02", "03", "06"),
         "226" to listOf("10", "01", "03", "05"),
         "255" to listOf("03", "01", "06"),
+        "602" to listOf("02", "01", "03", "04"),
     )
 
     /** Main networks of the country with [mcc] (Poland when unknown). */
