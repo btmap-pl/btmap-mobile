@@ -17,8 +17,8 @@ android {
         applicationId = "pl.btmap.mobile"
         minSdk = 28
         targetSdk = 35
-        versionCode = 27
-        versionName = "2.2.0-beta"
+        versionCode = 28
+        versionName = "2.3.0-beta"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 

@@ -36,6 +36,7 @@ internal val UK_TEXTS: Map<String, String> = mapOf(
     "Android shows exact carriers (aggregation, 5G NSA) only to apps with the DUMP permission. " to "Android показує точні несучі (агрегацію, 5G NSA) лише застосункам із дозволом DUMP. ",
     "Antenna height" to "Висота антени",
     "Appearance" to "Вигляд",
+    "Map markers" to "Позначки на карті",
     "Apply" to "Застосувати",
     "Approved" to "Схвалено",
     "Approximate RSRP in the text" to "Приблизний RSRP у тексті",

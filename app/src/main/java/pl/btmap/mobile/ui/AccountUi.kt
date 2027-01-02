@@ -191,20 +191,22 @@ internal fun AccountPage() {
         Surface(shape = RoundedCornerShape(28.dp), color = colors.card) {
             Column(Modifier.fillMaxWidth().padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
-                        Text(u.nick.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onPrimary)
-                    }
+                    Avatar(u.nick, u.ownAvatar, 64.dp, colors.accent, MaterialTheme.colorScheme.onPrimary, MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(u.nick, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         u.email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.muted) }
+                        if (u.avatarPending != null) Text(
+                            tr("Zdjęcie profilowe czeka na akceptację. Na razie widzisz je tylko Ty.", "The profile photo is awaiting approval. For now only you can see it.", "Фото профілю очікує на схвалення. Поки що його бачите лише ви."),
+                            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                        )
                     }
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatBox(tr("Poziom", "Level"), u.level.toString(), Modifier.weight(1f))
                     StatBox(tr("Punkty", "Points"), u.points.toString(), Modifier.weight(1f))
-                    StatBox(tr("Rola", "Role"), if (u.isAdmin) tr("Admin", "Admin") else tr("Użytkownik", "User"), Modifier.weight(1f))
+                    StatBox(tr("Rola", "Role"), if (u.isAdmin) tr("Admin", "Admin") else if (u.role == "MODERATOR") tr("Moderator", "Moderator", "Модератор") else tr("Użytkownik", "User"), Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(18.dp))
                 OutlinedButton(onClick = { scope.launch { account.signOut() } }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
@@ -260,7 +262,9 @@ private fun Benefits() {
 private fun StatBox(label: String, value: String, modifier: Modifier) {
     val colors = Btmap.colors
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(colors.cardRaised).padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        // A word is smaller than the figures beside it, so that it fits in one line.
+        val word = value.length > 7
+        Text(value, style = if (word) MaterialTheme.typography.titleSmall.copy(lineHeight = MaterialTheme.typography.titleLarge.lineHeight) else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, style = MaterialTheme.typography.labelMedium, color = colors.muted)
     }
 }

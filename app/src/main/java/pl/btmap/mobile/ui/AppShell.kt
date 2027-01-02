@@ -168,7 +168,7 @@ fun AppShell(
                                 showModem = rootActive && settings.modemOnLive,
                             )
                         }
-                        Tab.MAP -> MapScreen(state, settings.apiBaseUrl, stationUrl, tabPadding)
+                        Tab.MAP -> MapScreen(state, settings.apiBaseUrl, stationUrl, tabPadding, settings.markers)
                         Tab.SETTINGS -> SettingsScreen(settings, onSettingsChange, core, log.size, tabPadding)
                         Tab.LOG -> {
                             val events by core.events.events.collectAsStateWithLifecycle()

@@ -24,6 +24,16 @@ enum class PowerMode(
         locationIntervalMs = 1_000, locationMinDistanceM = 0f, flushMs = 15_000,
     ),
 
+    /**
+     * App in the background, chosen in Settings to measure as on the screen: cells at the pace the
+     * user set there, GPS all the time. The service keeps the CPU awake while the screen is off.
+     */
+    FULL(
+        cellRefreshMs = 2_000, sampleMs = 1_000,
+        locationProviders = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER),
+        locationIntervalMs = 1_000, locationMinDistanceM = 0f, flushMs = 30_000,
+    ),
+
     /** Screen on, app in the background (e.g. navigation in front): GPS at a relaxed pace. */
     BACKGROUND(
         cellRefreshMs = 5_000, sampleMs = 3_000,
@@ -40,5 +50,18 @@ enum class PowerMode(
         cellRefreshMs = 15_000, sampleMs = 10_000,
         locationProviders = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER),
         locationIntervalMs = 30_000, locationMinDistanceM = 50f, flushMs = 120_000,
-    ),
+    );
+
+    /** Cells are asked for at the pace the user set for the screen. */
+    val atScreenPace: Boolean get() = this == LIVE || this == FULL
+
+    companion object {
+        /** The mode for what the phone is doing; [full]: no limits in the background. */
+        fun of(onScreen: Boolean, screenOn: Boolean, full: Boolean): PowerMode = when {
+            onScreen -> LIVE
+            full -> FULL
+            screenOn -> BACKGROUND
+            else -> IDLE
+        }
+    }
 }

@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteStatement
 import pl.btmap.core.model.Rat
+import pl.btmap.core.radio.Bands
 
 /** Where a downloaded station database comes from. */
 enum class StationSource(val id: Int, val label: String, val isDownloaded: Boolean) {
@@ -289,23 +290,26 @@ class StationDb(context: Context) : SQLiteOpenHelper(context.applicationContext,
     }
 
     /** A site on the map: position, name and the networks (MNC) that use it. */
-    data class MapSite(val id: Long, val lat: Double, val lng: Double, val name: String, val stationId: String?, val mncs: Set<Int>, val ext: String?)
+    data class MapSite(val id: Long, val lat: Double, val lng: Double, val name: String, val stationId: String?, val mncs: Set<Int>, val ext: String?, /** Network (MNC) to its 4G and 5G bands, "B3" or "n78". */ val bands: Map<Int, List<String>> = emptyMap())
 
     /** Sites of [source] inside a box, at most [limit]; for the map. */
     fun sitesIn(source: StationSource, south: Double, west: Double, north: Double, east: Double, limit: Int = 1500): List<MapSite> {
-        val sql = """SELECT s.id, s.lat, s.lng, s.name, s.station, s.ext, GROUP_CONCAT(DISTINCT c.mnc)
+        val sql = """SELECT s.id, s.lat, s.lng, s.name, s.station, s.ext, GROUP_CONCAT(DISTINCT c.mnc || '/' || c.rat || '/' || IFNULL(c.band, '') || '/' || IFNULL(c.ch, ''))
             FROM sites s JOIN cells c ON c.site = s.id
             WHERE s.src = ? AND s.lat BETWEEN ? AND ? AND s.lng BETWEEN ? AND ?
             GROUP BY s.id LIMIT ?"""
         val args = arrayOf(source.id.toString(), south.toString(), north.toString(), west.toString(), east.toString(), limit.toString())
         return readableDatabase.rawQuery(sql, args).use { c ->
             buildList {
-                while (c.moveToNext()) add(
-                    MapSite(
-                        c.getLong(0), c.getDouble(1), c.getDouble(2), c.getString(3), c.getString(4),
-                        c.getString(6)?.split(',')?.mapNotNull(String::toIntOrNull)?.toSet().orEmpty(), c.getString(5),
-                    ),
-                )
+                while (c.moveToNext()) {
+                    val bands = sortedMapOf<Int, MutableSet<String>>()
+                    c.getString(6)?.split(',')?.forEach { heard ->
+                        val (mnc, rat, mhz, channel) = heard.split('/').takeIf { it.size == 4 } ?: return@forEach
+                        val own = bands.getOrPut(mnc.toIntOrNull() ?: return@forEach) { linkedSetOf() }
+                        Rat.entries.getOrNull(rat.toIntOrNull() ?: -1)?.let { Bands.sign(it, mhz.toIntOrNull(), channel.toIntOrNull()) }?.let(own::add)
+                    }
+                    add(MapSite(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getString(3), c.getString(4), bands.keys.toSet(), c.getString(5), bands.mapValues { it.value.toList() }))
+                }
             }
         }
     }

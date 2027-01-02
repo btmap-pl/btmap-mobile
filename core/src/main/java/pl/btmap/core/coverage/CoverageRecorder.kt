@@ -7,7 +7,6 @@ import org.json.JSONObject
 import pl.btmap.core.LiveState
 import pl.btmap.core.location.Geo
 import pl.btmap.core.location.GeoFix
-import pl.btmap.core.model.NetworkMode
 import pl.btmap.core.model.Rat
 import java.io.File
 import java.net.HttpURLConnection
@@ -94,8 +93,6 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
         for (sim in state.snapshot.sims) {
             val plmn = sim.registeredPlmn ?: continue
             if (sim.isRoaming) continue
-            // What the Live screen calls 4G+, also when Android names it without listing the bands.
-            val lteAggregated = sim.mode == NetworkMode.LTE_CA || sim.carriers.count { it.rat == Rat.LTE } > 1
             for (carrier in sim.carriers) {
                 val band = carrier.band ?: continue
                 val cell = carrier.cell ?: continue
@@ -109,7 +106,7 @@ class CoverageRecorder(private val file: File, private val clock: () -> Long = S
                 } ?: continue
                 val tech = when (carrier.rat) { Rat.NR -> "5G"; Rat.LTE -> "LTE"; Rat.WCDMA -> "UMTS"; Rat.GSM -> "GSM" }
                 val layer = "${plmn.numeric}:$tech:${band.label}"
-                val ca = lteAggregated && carrier.rat == Rat.LTE
+                val ca = sim.lteAggregated && carrier.rat == Rat.LTE
                 // A moment of poor GPS or a stale reading leaves holes in a drive; when the same
                 // band was measured a short way back, the squares in between get the readings
                 // interpolated along the straight line.

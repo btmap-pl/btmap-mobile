@@ -38,6 +38,25 @@ class TrackRecorderTest {
     }
 
     @Test
+    fun `aggregated bands survive saving and stay on the phone`() {
+        val file = java.io.File.createTempFile("track", ".json").apply { delete(); deleteOnExit() }
+        val minute = 60_000L
+        fun other(aggregated: Boolean) = SimReading(Rat.LTE, -95, "1800", "LTE:1:2:1300", -11, 8, "26002", aggregated = aggregated)
+        val saved = listOf(
+            p(0, 52.0).copy(rat = Rat.LTE, aggregated = true),
+            p(minute, 52.003).copy(rat = Rat.LTE, others = listOf(other(false), other(true)), taM = 400, area = 77),
+            p(2 * minute, 52.006).copy(rat = Rat.LTE, area = 78),
+        )
+        TrackRecorder(file).apply { saved.forEach(::add); flush() }
+        val read = TrackRecorder(file).trips().single()
+        assertEquals(saved, read)
+        assertEquals(listOf("4G+"), read[0].readings.map { it.generation })
+        assertEquals(listOf("4G", "4G", "4G+"), read[1].readings.map { it.generation })
+        // btmap.pl gets the same points as before.
+        assertEquals(RouteUploader.encode(saved.map { q -> q.copy(aggregated = false, others = q.others.map { it.copy(aggregated = false) }) }).toString(), RouteUploader.encode(read).toString())
+    }
+
+    @Test
     fun `a long pause starts a new trip`() {
         val minute = 60_000L
         val points = listOf(p(0, 52.0), p(minute, 52.001), p(2 * minute, 52.002), p(30 * minute, 52.1), p(31 * minute, 52.101), p(90 * minute, 53.0))

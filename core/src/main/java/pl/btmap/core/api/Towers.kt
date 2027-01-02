@@ -2,6 +2,8 @@ package pl.btmap.core.api
 
 import org.json.JSONArray
 import org.json.JSONObject
+import pl.btmap.core.model.Rat
+import pl.btmap.core.radio.Bands
 
 /** A station as btmap.pl shows it: one operator's site from the UKE registry or the community. */
 data class BtmapTower(
@@ -82,6 +84,12 @@ data class TowerBand(
 
     /** The 3GPP band written in the label, "b41" or "n78"; null for a UKE entry, which has the frequency only. */
     val code: String? get() = Regex("(?:^|\\()([bn]\\d+)", RegexOption.IGNORE_CASE).find(band)?.groupValues?.get(1)?.lowercase()
+
+    /** The band the way people write it, "B3" or "n78"; null in 3G and 2G, and when the band is not known. */
+    val sign: String? get() {
+        val rat = when (tech) { "LTE" -> Rat.LTE; "5G" -> Rat.NR; else -> return null }
+        return code?.drop(1)?.let { (if (rat == Rat.NR) "n" else "B") + it } ?: Bands.sign(rat, mhz.toIntOrNull(), earfcn)
+    }
 
     companion object {
         /** Band number → the frequency it is known by; the same for LTE, 5G and 3G. */

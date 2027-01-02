@@ -17,10 +17,21 @@ interface SessionStore {
     var user: String?
 }
 
-data class BtmapUser(val id: String, val email: String?, val nick: String, val role: String, val points: Int, val level: Int, val inRanking: Boolean = false) {
-    val isAdmin: Boolean get() = role == "ADMIN"
+/** A profile photo's address. Only photos kept by btmap.pl are shown, never an address from elsewhere. */
+private fun JSONObject.avatar(key: String): String? = optString(key).takeIf { it.startsWith("/api/uploads/") }
 
-    fun toJson(): String = JSONObject().put("id", id).put("email", email).put("nick", nick).put("role", role).put("points", points).put("level", level).put("inRanking", inRanking).toString()
+data class BtmapUser(
+    val id: String, val email: String?, val nick: String, val role: String, val points: Int, val level: Int, val inRanking: Boolean = false,
+    val avatar: String? = null,
+    /** A new profile photo an administrator has not approved yet: only its owner sees it. */
+    val avatarPending: String? = null,
+) {
+    val isAdmin: Boolean get() = role == "ADMIN"
+    /** The photo the owner of the account sees. */
+    val ownAvatar: String? get() = avatarPending ?: avatar
+
+    fun toJson(): String = JSONObject().put("id", id).put("email", email).put("nick", nick).put("role", role).put("points", points).put("level", level).put("inRanking", inRanking)
+        .put("avatar", avatar).put("avatarPending", avatarPending).toString()
 
     companion object {
         fun parse(o: JSONObject) = BtmapUser(
@@ -31,6 +42,8 @@ data class BtmapUser(val id: String, val email: String?, val nick: String, val r
             points = o.optInt("points"),
             level = o.optInt("level", 1),
             inRanking = o.optBoolean("inRanking"),
+            avatar = o.avatar("avatar"),
+            avatarPending = o.avatar("avatarPending"),
         )
     }
 }
@@ -39,6 +52,8 @@ data class TowerComment(
     val id: String, val towerId: String, val userNick: String, val text: String, val photoUrl: String?, val createdAt: String,
     /** "PENDING" while an administrator has not approved it (only its author sees it then). */
     val status: String = "APPROVED",
+    /** The author's profile photo. */
+    val userAvatar: String? = null,
 ) {
     val isPending: Boolean get() = status == "PENDING"
 }
@@ -57,6 +72,8 @@ data class TowerPhoto(
     val status: String = "APPROVED",
     /** What the server says about the change, e.g. that it waits for an administrator. */
     val note: String? = null,
+    /** The author's profile photo. */
+    val userAvatar: String? = null,
 ) {
     val isPending: Boolean get() = status == "PENDING"
 }
@@ -196,6 +213,7 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         isMain = o.optBoolean("isMain") || o.optInt("isMain") == 1,
         status = o.optString("status").ifBlank { "APPROVED" },
         note = o.optString("note").takeIf { it.isNotBlank() && it != "null" },
+        userAvatar = o.avatar("userAvatar"),
     )
 
     private fun comment(o: JSONObject) = TowerComment(
@@ -206,6 +224,7 @@ class BtmapAccount(private val baseUrl: () -> String, private val store: Session
         photoUrl = o.optString("photoUrl").takeIf { it.isNotBlank() && it != "null" },
         createdAt = o.optString("createdAt"),
         status = o.optString("status").ifBlank { "APPROVED" },
+        userAvatar = o.avatar("userAvatar"),
     )
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null, keepSession: Boolean = false, timeoutMs: Int = 15_000): JSONObject =

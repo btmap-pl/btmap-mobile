@@ -21,4 +21,18 @@ class TowerBandTest {
         assertEquals("a band that is not in the list stays as written", "b66" to "b66", read["b66"])
         assertEquals("900" to null, read["900 (GSM900)"])
     }
+
+    @Test
+    fun `a band has the sign people use`() {
+        fun sign(tech: String, label: String, channel: Int? = null) = TowerBand(tech, label, null, null, null, false, null, null, null, null, channel, null).sign
+        assertEquals("B3", sign("LTE", "1800 (b3)"))
+        assertEquals("B41", sign("LTE", "b41"))
+        assertEquals("n78", sign("5G", "3500 (n78 C-Band)"))
+        // A registry gives the frequency only, a cell its channel.
+        assertEquals("B20", sign("LTE", "800"))
+        assertEquals("n78", sign("5G", "3600"))
+        assertEquals("the channel is more exact than the frequency", "B38", sign("LTE", "2600", 37900))
+        assertEquals(null, sign("UMTS", "2100 (b1)"))
+        assertEquals(null, sign("LTE", "?"))
+    }
 }

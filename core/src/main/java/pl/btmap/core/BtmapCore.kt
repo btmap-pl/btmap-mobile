@@ -237,15 +237,15 @@ class BtmapCore(
         monitor.setRefreshInterval(refreshFor(mode))
     }
 
-    /** Cell refresh while the app is on screen; user setting (1–5 s). */
+    /** Cell refresh while the app is on screen, or in the background without limits; user setting (1–5 s). */
     @Volatile private var liveRefreshMs = PowerMode.LIVE.cellRefreshMs
 
     fun setLiveRefreshMs(ms: Long) {
         liveRefreshMs = ms.coerceIn(1_000, 10_000)
-        if (_mode.value == PowerMode.LIVE) monitor.setRefreshInterval(liveRefreshMs)
+        if (_mode.value.atScreenPace) monitor.setRefreshInterval(liveRefreshMs)
     }
 
-    private fun refreshFor(mode: PowerMode) = if (mode == PowerMode.LIVE) liveRefreshMs else mode.cellRefreshMs
+    private fun refreshFor(mode: PowerMode) = if (mode.atScreenPace) liveRefreshMs else mode.cellRefreshMs
 
     /** Switches the BTMap server; stations are looked up again from the new one. */
     fun setApiBaseUrl(url: String) {
