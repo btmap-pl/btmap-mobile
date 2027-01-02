@@ -148,7 +148,7 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     val dataSim = state.snapshot.sims.firstOrNull { it.isDataSim } ?: state.snapshot.sims.firstOrNull()
     var operator by rememberSaveable { mutableStateOf(dataSim?.operator?.btmapName ?: "Plus") }
     var layerKey by rememberSaveable { mutableStateOf("") } // "LTE|1800" or "" for all bands
-    // Country under the map centre: the coverage chips list its networks (Poland, Romania, Ukraine).
+    // Country under the map centre: the coverage chips list its networks.
     var mapMcc by rememberSaveable { mutableStateOf(pl.btmap.core.radio.Countries.byMcc(dataSim?.registeredPlmn?.mcc)?.mcc ?: "260") }
     val networks = remember(mapMcc) { Operators.networksOf(mapMcc) }
     LaunchedEffect(networks) { if (networks.none { it.btmapName == operator }) { operator = networks.first().btmapName; layerKey = "" } }

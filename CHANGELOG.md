@@ -6,6 +6,20 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0-beta] - 2027-01-02
+
+### Added
+- **Egypt.** The app knows Vodafone, Orange, Etisalat and WE: their names and colours, the stations and
+  the coverage map of Egypt, and the form for adding a station there, with the bands used in Egypt
+  (LTE 700, 900, 1800, 2100 and 2600 TDD, 5G 2600 and 3500, 3G and 2G). There is no public list of
+  stations, so users add all of them.
+
+### Fixed
+- In the station form the small map stays still when you put the pin. It moved that place to the
+  middle before, which looked as if the station had jumped. Only a tap moves the pin.
+- The station card shows bands of stations outside Poland the same way as in Poland, for example
+  "1800" and "B3", instead of "1800 (b3)" on two lines.
+
 ## [2.1.0-beta] - 2027-01-02
 
 ### Added

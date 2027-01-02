@@ -19,6 +19,23 @@ class CountriesTest {
     }
 
     @Test
+    fun `Egypt ends at its borders`() {
+        for ((lat, lng) in listOf(30.04 to 31.24, 31.2 to 29.92, 27.91 to 34.33, 29.49 to 34.89, 24.09 to 32.9, 22.34 to 31.62, 29.2 to 25.52, 31.55 to 25.16))
+            assertEquals("$lat $lng", Country.EG, Countries.at(lat, lng)) // Cairo, Alexandria, Sharm el-Sheikh, Taba, Aswan, Abu Simbel, Siwa, Sallum
+        for ((lat, lng) in listOf(29.56 to 34.95, 29.53 to 35.0, 31.5 to 34.45, 30.88 to 34.42, 29.74 to 24.52, 27.35 to 35.69, 21.8 to 31.35))
+            assertEquals("$lat $lng", null, Countries.at(lat, lng)) // Eilat, Aqaba, Gaza, Nitzana, Jaghbub, Duba, Wadi Halfa
+        assertEquals(true, Countries.fits("602", 30.04, 31.24))
+        assertEquals(false, Countries.fits("602", 52.23, 21.01))
+    }
+
+    @Test
+    fun `egyptian networks have names of their own`() {
+        assertEquals(listOf("Vodafone EG", "Orange EG", "Etisalat EG", "WE"), Operators.networksOf("602").map { it.btmapName })
+        assertEquals("WE", Operators.byPlmn(pl.btmap.core.model.Plmn.parse("60204"))?.displayName)
+        assertEquals(4, Operators.networksOf("602").map { it.color }.distinct().size)
+    }
+
+    @Test
     fun `ukrainian networks have names and colours`() {
         assertEquals(listOf("Kyivstar", "Vodafone UA", "lifecell"), Operators.networksOf("255").map { it.btmapName })
         // 3Mob rides on Vodafone, so its cells count as Vodafone's.
