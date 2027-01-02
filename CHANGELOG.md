@@ -18,7 +18,8 @@ All notable changes to BTMap Mobile are documented here. The format follows
 - In the station form the small map stays still when you put the pin. It moved that place to the
   middle before, which looked as if the station had jumped. Only a tap moves the pin.
 - The station card shows bands of stations outside Poland the same way as in Poland, for example
-  "1800" and "B3", instead of "1800 (b3)" on two lines.
+  "1800" and "B3", instead of "1800 (b3)" on two lines. Stations added in the app show the frequency
+  too, "2600" and "B41"; it used to say "b41 MHz".
 
 ## [2.1.0-beta] - 2027-01-02
 
