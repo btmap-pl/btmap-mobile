@@ -203,11 +203,11 @@ private fun cardOf(st: MapStation, fix: GeoFix?): StationCard {
     if (tower != null) {
         val operators = st.towers.flatMap { it.operators }.distinctBy { it.name }
         val op = operators.firstOrNull()
-        val bands = st.towers.flatMap { t -> t.operators.flatMap { it.bands } }.map { it.band }.distinct()
+        val bands = st.towers.flatMap { t -> t.operators.flatMap { it.bands } }.map { it.mhz }.distinct()
         return StationCard(
             StationName.of(tower.address).title.ifEmpty { tower.stationId ?: tr("Stacja", "Station") },
             listOfNotNull(operators.joinToString(" + ") { it.name }.ifEmpty { null }, (tower.stationId ?: op?.stationIds?.firstOrNull()).takeIf { st.towers.size == 1 }, away).joinToString(", "),
-            Palettes.of(op?.name, op?.color), bands.sortedBy { it.filter(Char::isDigit).toIntOrNull() ?: 0 },
+            Palettes.of(op?.name, op?.color), bands.sortedBy { it.toIntOrNull() ?: Int.MAX_VALUE },
         )
     }
     val site = st.site

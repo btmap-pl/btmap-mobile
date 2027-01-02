@@ -76,13 +76,19 @@ data class TowerBand(
     val earfcn: Int?,
     val azimuth: Int?,
 ) {
-    /** The frequency alone: UKE has "1800", community stations "1800 (b3)" or "2600 TDD (b41)". */
-    val mhz: String get() = Regex("^\\d+").find(band)?.value ?: band
+    /** The frequency alone: UKE has "1800", btmap.pl stores "1800 (b3)" or "2600 TDD (b41)", this app "b41" or "GSM900". */
+    val mhz: String get() = Regex("^(?:GSM)?(\\d+)").find(band)?.groupValues?.get(1)
+        ?: code?.let { MHZ[it.drop(1).toInt()] }?.toString() ?: band
 
     /** The 3GPP band written in the label, "b41" or "n78"; null for a UKE entry, which has the frequency only. */
     val code: String? get() = Regex("(?:^|\\()([bn]\\d+)", RegexOption.IGNORE_CASE).find(band)?.groupValues?.get(1)?.lowercase()
 
     companion object {
+        /** Band number → the frequency it is known by; the same for LTE, 5G and 3G. */
+        private val MHZ = mapOf(
+            1 to 2100, 3 to 1800, 7 to 2600, 8 to 900, 20 to 800, 28 to 700, 31 to 450, 38 to 2600, 40 to 2300, 41 to 2600, 78 to 3500, 87 to 420,
+        )
+
         fun parse(o: JSONObject) = TowerBand(
             tech = o.optString("tech").let { if (it == "NR") "5G" else it },
             band = o.optString("band"),
