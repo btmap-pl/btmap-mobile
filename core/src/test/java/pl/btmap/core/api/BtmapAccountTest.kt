@@ -70,6 +70,34 @@ class BtmapAccountTest {
     }
 
     @Test
+    fun `profile photos are read and remembered, from btmap only`() = runBlocking {
+        var me = """{"id":"u1","nick":"jurek","role":"USER","avatar":"/api/uploads/AVA_1.webp","avatarPending":null}"""
+        val (base, _) = serve { _, path ->
+            when {
+                path == "/api/auth/me" -> 200 to (me to null)
+                path.endsWith("/comments") -> 200 to ("""[{"id":"c1","userNick":"ala","userAvatar":"/api/uploads/AVA_2.webp"},{"id":"c2","userNick":"ola","userAvatar":null},{"id":"c3","userNick":"ela","userAvatar":"https://example.org/x.png"}]""" to null)
+                else -> 200 to ("""[{"id":"p1","userNick":"ala","url":"/api/uploads/P.webp","userAvatar":"/api/uploads/AVA_2.webp"}]""" to null)
+            }
+        }
+        // Signed in with a version that did not know profile photos yet.
+        val store = MemoryStore().apply { token = "abc"; this.user = this@BtmapAccountTest.user }
+        val account = BtmapAccount({ base }, store)
+        assertNull(account.user.value?.ownAvatar)
+        assertEquals("/api/uploads/AVA_1.webp", account.refresh()?.ownAvatar)
+        // Known at the next start, before the server answers.
+        assertEquals("/api/uploads/AVA_1.webp", BtmapAccount({ base }, store).user.value?.ownAvatar)
+
+        // A new one waits for approval: the owner sees it already.
+        me = me.replace("null", "\"/api/uploads/AVA_3.webp\"")
+        val waiting = account.refresh()!!
+        assertEquals("/api/uploads/AVA_3.webp", waiting.ownAvatar)
+        assertEquals("/api/uploads/AVA_1.webp", waiting.avatar)
+
+        assertEquals(listOf("/api/uploads/AVA_2.webp", null, null), account.comments("T1").map { it.userAvatar })
+        assertEquals("/api/uploads/AVA_2.webp", account.photos("T1").single().userAvatar)
+    }
+
+    @Test
     fun `an expired session signs out locally`() = runBlocking {
         val (base, _) = serve { _, _ -> 401 to ("""{"error":"Zaloguj się"}""" to null) }
         val store = MemoryStore().apply { token = "old"; this.user = this@BtmapAccountTest.user }

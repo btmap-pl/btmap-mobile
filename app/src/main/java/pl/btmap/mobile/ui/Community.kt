@@ -341,7 +341,7 @@ internal fun CommentsTab(tower: BtmapTower) {
                 Modifier.fillMaxWidth().padding(vertical = 16.dp), color = colors.muted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
             )
             else -> list.forEach { c ->
-                CommentCard(c, canDelete = user?.let { it.nick == c.userNick || it.isAdmin } == true, onPhoto = { viewing = it }, onDelete = { deleting = c })
+                CommentCard(c, c.userAvatar ?: user?.takeIf { it.nick == c.userNick }?.avatar, canDelete = user?.let { it.nick == c.userNick || it.isAdmin } == true, onPhoto = { viewing = it }, onDelete = { deleting = c })
             }
         }
     }
@@ -381,15 +381,13 @@ internal fun CommentsTab(tower: BtmapTower) {
 }
 
 @Composable
-private fun CommentCard(c: TowerComment, canDelete: Boolean, onPhoto: (String) -> Unit, onDelete: () -> Unit) {
+private fun CommentCard(c: TowerComment, avatar: String?, canDelete: Boolean, onPhoto: (String) -> Unit, onDelete: () -> Unit) {
     val colors = Btmap.colors
     val account = rememberAccount()
     Surface(shape = RoundedCornerShape(22.dp), color = colors.cardRaised) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                    Text(c.userNick.take(1).uppercase(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black, color = colors.accent)
-                }
+                Avatar(c.userNick, avatar, 36.dp, colors.accent.copy(alpha = 0.18f), colors.accent, MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(c.userNick, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

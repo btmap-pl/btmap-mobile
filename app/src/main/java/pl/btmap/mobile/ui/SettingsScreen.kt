@@ -145,6 +145,7 @@ private enum class SettingsPage(private val pl: String, private val en: String) 
     ACCOUNT("Konto BTMap", "BTMap account"),
     DATABASE("Baza danych", "Database"),
     APPEARANCE("Wygląd", "Appearance"),
+    MARKERS("Znaczniki na mapie", "Map markers"),
     MEASUREMENTS("Pomiary", "Measurements"),
     NOTIFICATION("Powiadomienie", "Notification"),
     DATA("Dane", "Data"),
@@ -206,9 +207,11 @@ fun SettingsScreen(
                     BandsPage(settings) { page = SettingsPage.TOOLS }
                 } else if (current == SettingsPage.CELLS) {
                     CellLockPage(settings, onChange, scroll) { page = SettingsPage.TOOLS }
+                } else if (current == SettingsPage.MARKERS) {
+                    MarkersPage(settings.markers) { change -> onChange { it.copy(markers = change(it.markers)) } }
                 } else Card(Modifier.enterAnimation(1)) {
                     when (current) {
-                        SettingsPage.ACCOUNT, SettingsPage.DATABASE, SettingsPage.BANDS, SettingsPage.CELLS -> Unit
+                        SettingsPage.ACCOUNT, SettingsPage.DATABASE, SettingsPage.BANDS, SettingsPage.CELLS, SettingsPage.MARKERS -> Unit
                         SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
                         SettingsPage.MEASUREMENTS -> {
                             ModemAccess(core)
@@ -248,6 +251,7 @@ private fun NovaPage(page: SettingsPage?, settings: Settings, onChange: ((Settin
             SettingsPage.DATABASE -> DatabasePage(settings, onChange, core)
             SettingsPage.BANDS -> BandsPage(settings) { open(SettingsPage.TOOLS) }
             SettingsPage.CELLS -> CellLockPage(settings, onChange, scroll) { open(SettingsPage.TOOLS) }
+            SettingsPage.MARKERS -> MarkersPage(settings.markers) { change -> onChange { it.copy(markers = change(it.markers)) } }
             SettingsPage.APPEARANCE -> NovaAppearance(settings, onChange, mimoHint(settings), rootActive)
             SettingsPage.NOTIFICATION -> { val live by core.state.collectAsStateWithLifecycle(); NovaNotification(settings, onChange, live) }
             SettingsPage.MEASUREMENTS -> { Card { ModemAccess(core) }; Card { MeasurementsPage(settings, onChange) } }
@@ -278,16 +282,20 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         is ImportState.Running -> tr("${st.source.label} · pobieram…", "${st.source.label} · downloading…", "${st.source.label} · завантаження…")
         else -> if (!settings.database.isDownloaded) "BTMap · online" else settings.database.label + " · " + (dbInfo?.let { tr("${formatCount(it.sites)} stacji", "${formatCount(it.sites)} stations", "${formatCount(it.sites)} станцій") } ?: tr("nie pobrano", "not downloaded"))
     }
-    val user by rememberAccount().user.collectAsStateWithLifecycle()
+    val account = rememberAccount()
+    val user by account.user.collectAsStateWithLifecycle()
+    // The nick, photo and points may have changed on btmap.pl since the last check.
+    LaunchedEffect(Unit) { runCatching { account.refresh() } }
     if (Btmap.colors.nova) {
         fun entry(page: SettingsPage, icon: ImageVector, summary: String) = MenuEntry(icon, page.title, summary) { onOpen(page) }
         val style = when (settings.design) { Design.NOVA -> tr("Nowy", "New"); Design.M3 -> tr("Poprzedni", "Previous"); Design.CLASSIC -> tr("Klasyczny", "Classic") }
         NovaSettingsMenu(
-            user?.nick, user?.let { tr("${it.points} punktów na btmap.pl", "${it.points} points on btmap.pl", "${it.points} балів на btmap.pl") } ?: tr("Zaloguj się przez Google", "Sign in with Google"), { onOpen(SettingsPage.ACCOUNT) },
+            user?.nick, user?.ownAvatar, user?.let { tr("${it.points} punktów na btmap.pl", "${it.points} points on btmap.pl", "${it.points} балів на btmap.pl") } ?: tr("Zaloguj się przez Google", "Sign in with Google"), { onOpen(SettingsPage.ACCOUNT) },
             listOf(
                 listOf(
                     entry(SettingsPage.APPEARANCE, NovaIcons.Palette, listOf(style, theme.lowercase(), language.lowercase()).joinToString(", ")),
-                    entry(SettingsPage.MEASUREMENTS, NovaIcons.Gauge, tr("Co ${settings.liveRefreshMs / 1000} s, w tle oszczędnie", "Every ${settings.liveRefreshMs / 1000} s, less in the background", "Кожні ${settings.liveRefreshMs / 1000} с, у фоні економно")),
+                    entry(SettingsPage.MARKERS, NovaIcons.MapPin, markersSummary(settings.markers, nova = true)),
+                    entry(SettingsPage.MEASUREMENTS, NovaIcons.Gauge, if (settings.backgroundFull) tr("Co ${settings.liveRefreshMs / 1000} s, także w tle", "Every ${settings.liveRefreshMs / 1000} s, also in the background", "Кожні ${settings.liveRefreshMs / 1000} с, також у фоні") else tr("Co ${settings.liveRefreshMs / 1000} s, w tle oszczędnie", "Every ${settings.liveRefreshMs / 1000} s, less in the background", "Кожні ${settings.liveRefreshMs / 1000} с, у фоні економно")),
                     entry(SettingsPage.NOTIFICATION, NovaIcons.Bell, if (settings.island) tr("Wyspa włączona", "Island on") else tr("Pasma, $notification", "Bands, $notification", "Діапазони, $notification")),
                 ),
                 listOf(
@@ -305,10 +313,11 @@ private fun SettingsMenu(settings: Settings, core: BtmapCore, logSize: Int, onOp
         return
     }
     val items: List<Triple<SettingsPage, String, @Composable (Color) -> Unit>> = listOfNotNull(
-        Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts", "${it.nick} · ${it.points} балів") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Icon(Icons.Outlined.AccountCircle, null, tint = c) },
+        Triple(SettingsPage.ACCOUNT, user?.let { tr("${it.nick} · ${it.points} pkt", "${it.nick} · ${it.points} pts", "${it.nick} · ${it.points} балів") } ?: tr("Zaloguj się przez Google", "Sign in with Google")) { c -> Avatar(user?.ownAvatar, 52.dp, Color.Transparent, RoundedCornerShape(16.dp)) { Icon(Icons.Outlined.AccountCircle, null, tint = c) } },
         Triple(SettingsPage.DATABASE, dbSummary) { c -> DatabaseIcon(c) },
         Triple(SettingsPage.APPEARANCE, tr("Motyw: $theme · język: $language", "Theme: $theme · language: $language", "Тема: $theme · мова: $language")) { c -> ThemeIcon(c) },
-        Triple(SettingsPage.MEASUREMENTS, tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background", "Оновлення кожні ${settings.liveRefreshMs / 1000} с · у фоні економно")) { c -> LiveIcon(c) },
+        Triple(SettingsPage.MARKERS, markersSummary(settings.markers, nova = false)) { c -> Icon(NovaIcons.MapPin, null, tint = c) },
+        Triple(SettingsPage.MEASUREMENTS, if (settings.backgroundFull) tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · także w tle", "Refresh every ${settings.liveRefreshMs / 1000} s · also in background", "Оновлення кожні ${settings.liveRefreshMs / 1000} с · також у фоні") else tr("Odświeżanie co ${settings.liveRefreshMs / 1000} s · w tle oszczędnie", "Refresh every ${settings.liveRefreshMs / 1000} s · battery-saving in background", "Оновлення кожні ${settings.liveRefreshMs / 1000} с · у фоні економно")) { c -> LiveIcon(c) },
         Triple(SettingsPage.NOTIFICATION, tr("Pasma, $notification", "Bands, $notification", "Діапазони, $notification")) { c -> Icon(Icons.Outlined.Notifications, null, tint = c) },
         Triple(SettingsPage.DATA, tr("$logSize w logu · ${core.dictionary.size} nauczonych", "$logSize in log · ${core.dictionary.size} learned", "$logSize у журналі · ${core.dictionary.size} вивчено")) { c -> LogIcon(c) },
         Triple(SettingsPage.BANDS, bandsSummary(settings)) { c -> BandLockIcon(c) },
@@ -1893,11 +1902,50 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
         onSelect = { ms -> onChange { it.copy(liveRefreshMs = ms) } },
     )
     FineRefreshSettings(settings, onChange)
-    Spacer(Modifier.height(10.dp))
-    Hint(
-        tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
-            tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
+    Spacer(Modifier.height(14.dp))
+    BackgroundSettings(settings, onChange)
+}
+
+/** Measuring in the background: to save the battery, or as often as on the screen. */
+@Composable
+private fun BackgroundSettings(settings: Settings, onChange: ((Settings) -> Settings) -> Unit) {
+    val context = LocalContext.current
+    Label(tr("Pomiary w tle", "Measuring in the background", "Вимірювання у фоні"))
+    Segmented(
+        options = listOf(false to tr("Oszczędnie", "Save battery", "Економно"), true to tr("Bez ograniczeń", "No limits", "Без обмежень")),
+        selected = settings.backgroundFull,
+        onSelect = { on -> onChange { it.copy(backgroundFull = on) } },
     )
+    Spacer(Modifier.height(10.dp))
+    if (!settings.backgroundFull) {
+        Hint(
+            tr("W tle aplikacja sama zwalnia: przy włączonym ekranie odświeża co 5 s, a przy wyłączonym ", "In the background the app slows down on its own: with the screen on it refreshes every 5 s, and with it off ") +
+                tr("odświeża co 15 s i opiera się na zgłoszeniach modemu. GPS działa wtedy tylko do trasy, jeśli jest włączona powyżej.", "it refreshes every 15 s and relies on modem reports. GPS then runs only for the route, if it is turned on above."),
+        )
+        return
+    }
+    val seconds = settings.liveRefreshMs / 1000
+    Hint(
+        tr(
+            "W tle aplikacja pyta o pomiar co $seconds s, tak jak na ekranie, a GPS działa cały czas. Bateria schodzi dużo szybciej. Przy wyłączonym ekranie część telefonów i tak podaje pomiary rzadziej.",
+            "In the background the app asks for a measurement every $seconds s, as on the screen, and GPS runs all the time. The battery drains much faster. With the screen off some phones still report less often.",
+            "У фоні застосунок запитує вимірювання кожні $seconds с, як на екрані, а GPS працює весь час. Батарея розряджається значно швидше. Коли екран вимкнено, деякі телефони все одно повідомляють рідше.",
+        ),
+    )
+    // The phone's own battery saver may still stop the app; the user can lift it there.
+    val power = remember { context.getSystemService(android.os.PowerManager::class.java) }
+    var free by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        free = power.isIgnoringBatteryOptimizations(context.packageName)
+        onPauseOrDispose { }
+    }
+    if (free) return
+    Spacer(Modifier.height(10.dp))
+    Hint(tr("Telefon może jeszcze usypiać BTMap. W ustawieniach aplikacji wejdź w „Bateria” i wybierz „Bez ograniczeń”.", "The phone may still put BTMap to sleep. In the app's settings open “Battery” and choose “Unrestricted”.", "Телефон ще може присипляти BTMap. У налаштуваннях застосунку відкрийте «Батарея» й виберіть «Без обмежень»."))
+    Spacer(Modifier.height(10.dp))
+    WideButton(tr("Otwórz ustawienia aplikacji", "Open app settings", "Відкрити налаштування застосунку")) {
+        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }
+    }
 }
 
 /** Rooted Snapdragon only: how often the modem itself is asked for the signal, to a tenth of a decibel. */

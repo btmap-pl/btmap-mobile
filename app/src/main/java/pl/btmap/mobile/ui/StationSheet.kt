@@ -113,7 +113,10 @@ data class MapStation(
     val colors: List<Int>,
     val towers: List<BtmapTower> = emptyList(),
     val site: StationDb.MapSite? = null,
-)
+) {
+    /** How the station is drawn on the map. */
+    internal val marker: Marker by lazy { markerOf(this) }
+}
 
 internal const val UNKNOWN_OPERATOR_COLOR = 0xFF788992
 

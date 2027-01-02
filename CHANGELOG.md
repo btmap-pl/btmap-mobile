@@ -6,6 +6,24 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.3.0-beta] - 2027-01-02
+
+### Added
+- **The look of stations on the map**, in Settings → Map markers, with the same choices as on btmap.pl:
+  dots, pins, labels with the station's number, or signs with the network's logo, number and bands.
+  Their size, text and contrast can be chosen too. Texts that would cover another station are left out.
+- **Measuring in the background without limits**, in Settings → Measurements. Until now the app always
+  slowed down in the background to save the battery, and that stays the default. Without limits it asks
+  for a measurement as often as on the screen and keeps GPS on, also with the screen off, at the cost of
+  the battery.
+- A point of a route says 4G+ when bands were aggregated there. Routes recorded before this version
+  show 4G, as it was not saved with them.
+
+### Fixed
+- Profile photos set on btmap.pl are shown in the app: in the settings, on the account page, next to
+  comments and next to the author of a station photo. The app showed only the first letter of the nick.
+- A touch on any part of a pin opens the station, not only near its tip.
+
 ## [2.2.0-beta] - 2027-01-02
 
 ### Added

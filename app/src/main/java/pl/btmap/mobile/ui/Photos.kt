@@ -252,9 +252,7 @@ internal fun PhotoViewer(tower: BtmapTower, photos: List<TowerPhoto>, start: Int
                     p.caption?.let { Text(it, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center) }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).clip(CircleShape).background(Btmap.colors.accent), contentAlignment = Alignment.Center) {
-                            Text(p.userNick.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black)
-                        }
+                        Avatar(p.userNick, p.userAvatar ?: user?.takeIf { it.nick == p.userNick }?.avatar, 26.dp, Btmap.colors.accent, Color.White, MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.width(6.dp))
                         Text("@${p.userNick}", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelLarge)
                         Dot()

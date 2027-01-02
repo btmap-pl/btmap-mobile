@@ -102,7 +102,7 @@ internal fun RoutePointCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                listOfNotNull(networkName(reading.plmn), rat?.let { "${it.generation} ${reading.band.orEmpty()}".trim() }).joinToString(" · ")
+                listOfNotNull(networkName(reading.plmn), reading.generation?.let { "$it ${reading.band.orEmpty()}".trim() }).joinToString(" · ")
                     .ifEmpty { tr("Brak zasięgu", "No service") },
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,

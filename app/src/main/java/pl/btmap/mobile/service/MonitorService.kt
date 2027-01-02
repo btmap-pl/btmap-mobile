@@ -35,8 +35,8 @@ import pl.btmap.mobile.i18n.tr
  * in a silent, ongoing notification.
  *
  * Battery: the service only picks the power mode. With the screen off the core drops to
- * [PowerMode.IDLE] (no own GPS, sparse polling, no wake lock); the notification is rebuilt only
- * when its text changes.
+ * [PowerMode.IDLE] (no own GPS, sparse polling, no wake lock), unless the user chose to measure
+ * without limits; the notification is rebuilt only when its text changes.
  */
 class MonitorService : Service() {
 
@@ -124,19 +124,28 @@ class MonitorService : Service() {
     }
 
     private fun updateMode() {
-        val screenOn = getSystemService(PowerManager::class.java).isInteractive
-        core.setMode(
-            when {
-                uiVisible -> PowerMode.LIVE
-                screenOn -> PowerMode.BACKGROUND
-                else -> PowerMode.IDLE
-            },
+        val mode = PowerMode.of(
+            onScreen = uiVisible,
+            screenOn = getSystemService(PowerManager::class.java).isInteractive,
+            full = (application as BtmapApp).settings.settings.value.backgroundFull,
         )
+        core.setMode(mode)
+        keepAwake(mode == PowerMode.FULL)
+    }
+
+    /** Without it the CPU sleeps when the screen goes off, and with it the timer that asks for measurements. */
+    private val awake by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "btmap:measure").apply { setReferenceCounted(false) } }
+
+    /** Held for as long as the user wants measurements without limits: a timeout would cut a route short. */
+    @android.annotation.SuppressLint("WakelockTimeout")
+    private fun keepAwake(on: Boolean) {
+        if (on) awake.acquire() else if (awake.isHeld) awake.release()
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenReceiver) }
         scope.cancel()
+        keepAwake(false)
         island.hide()
         instance = null
         super.onDestroy()

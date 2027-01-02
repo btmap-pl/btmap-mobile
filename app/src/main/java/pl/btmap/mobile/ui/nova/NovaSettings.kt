@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import pl.btmap.mobile.i18n.AppLanguage
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.settings.Settings
+import pl.btmap.mobile.ui.Avatar
 import pl.btmap.mobile.ui.theme.Btmap
 import pl.btmap.mobile.ui.theme.Design
 import pl.btmap.mobile.ui.theme.ThemeMode
@@ -47,16 +48,14 @@ internal class MenuEntry(val icon: ImageVector, val title: String, val summary: 
 
 /** The settings menu: the account on top, the rest in groups of related pages. */
 @Composable
-internal fun NovaSettingsMenu(nick: String?, account: String, onAccount: () -> Unit, groups: List<List<MenuEntry>>) {
+internal fun NovaSettingsMenu(nick: String?, avatar: String?, account: String, onAccount: () -> Unit, groups: List<List<MenuEntry>>) {
     val p = tones
     Column {
         Row(
             Modifier.fillMaxWidth().tap(RoundedCornerShape(38.dp), onClick = onAccount).background(p.base).padding(start = 22.dp, end = 24.dp, top = 20.dp, bottom = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(60.dp).clip(CircleShape).background(p.on), contentAlignment = Alignment.Center) {
-                Icon(NovaIcons.User, null, Modifier.size(28.dp), tint = p.base)
-            }
+            Avatar(avatar, 60.dp, p.on) { Icon(NovaIcons.User, null, Modifier.size(28.dp), tint = p.base) }
             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 Text(nick ?: tr("Konto BTMap", "BTMap account"), style = text(21.0, FontWeight.Bold, -0.4, 1.2), color = p.on, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(account, style = text(14.5), color = p.soft, maxLines = 2, overflow = TextOverflow.Ellipsis)
