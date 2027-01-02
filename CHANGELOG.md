@@ -6,7 +6,7 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
-## [2.1.0-beta] - 2027-01-01
+## [2.1.0-beta] - 2027-01-02
 
 ### Added
 - **TAC in routes.** Routes now keep the TAC of every cell (LAC in 2G and 3G), for both SIM cards. In routes sent to
