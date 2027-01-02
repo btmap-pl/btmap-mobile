@@ -1,5 +1,6 @@
 package pl.btmap.core.track
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,26 @@ class RouteUploaderTest {
         assertEquals("[null,624]", "[${encoded.getJSONArray(0).get(10)},${encoded.getJSONArray(0).get(11)}]")
         assertEquals(390, encoded.getJSONArray(1).getJSONArray(10).getJSONArray(0).getInt(7))
         assertEquals(11, encoded.getJSONArray(1).length())
+    }
+
+    @Test
+    fun `the TAC of both SIMs survives a restart and reaches the server format`() {
+        val file = temp("area")
+        val second = SimReading(Rat.NR, -88, "3500", "NR:5:6:7", null, 9, "26001", area = 7_340_033)
+        TrackRecorder(file).apply {
+            drive(1_000, 20).forEachIndexed { i, p -> add(when (i) { 0 -> p.copy(area = 42501); 1 -> p.copy(taM = 624, area = 42501, others = listOf(second)); else -> p }) }
+            flush()
+        }
+        val (own, both, none) = TrackRecorder(file).trips().single()
+        assertEquals(listOf<Any?>(null, 42501, emptyList<SimReading>()), listOf(own.taM, own.area, own.others))
+        assertEquals(listOf<Any?>(624, 42501, listOf(second)), listOf(both.taM, both.area, both.others))
+        assertEquals(null, none.area)
+        assertEquals(listOf(42501, 7_340_033), both.readings.map { it.identity?.areaCode })
+        val sent = RouteUploader.encode(listOf(own, both, none)).getJSONArray("trips").getJSONObject(0).getJSONArray("points")
+        assertEquals("[null,null,42501]", JSONArray((10..12).map { sent.getJSONArray(0).get(it) }).toString())
+        assertEquals("[624,42501]", JSONArray((11..12).map { sent.getJSONArray(1).get(it) }).toString())
+        assertEquals("[null,7340033]", JSONArray((7..8).map { sent.getJSONArray(1).getJSONArray(10).getJSONArray(0).get(it) }).toString())
+        assertEquals("a point without them stays as short as before", 10, sent.getJSONArray(2).length())
     }
 
     @Test

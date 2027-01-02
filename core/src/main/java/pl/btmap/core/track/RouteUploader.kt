@@ -78,7 +78,7 @@ class RouteUploader(
             return trip.filterNot { near(it, first) || near(it, last) || privacy.isPrivate(it.lat, it.lng, radiusM) }
         }
 
-        /** Points as compact arrays: time, place, RAT, dBm, band, cell, RSRQ, SNR, network, then the other SIMs. */
+        /** Points as compact arrays: time, place, RAT, dBm, band, cell, RSRQ, SNR, network, the other SIMs, distance from the mast, TAC. */
         fun encode(points: List<TrackPoint>): JSONObject = JSONObject().put(
             "trips",
             JSONArray().put(

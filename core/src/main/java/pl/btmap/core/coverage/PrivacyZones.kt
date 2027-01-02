@@ -129,8 +129,6 @@ class PrivacyZones(private val file: File?) {
         private const val MERGE_M = 30.0
         private const val MAX_ZONES = 500
 
-        /** Radii offered in the settings; the default is the first. */
-        val RADII = listOf(100, 200, 300)
         const val DEFAULT_RADIUS_M = 100
     }
 }

@@ -6,6 +6,27 @@ All notable changes to BTMap Mobile are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0-beta] - 2027-01-02
+
+### Added
+- **TAC in routes.** Routes now keep the TAC of every cell (LAC in 2G and 3G), for both SIM cards. In routes sent to
+  your btmap.pl account it fills in the station form on the website by itself. Older routes do not have it.
+- **Coverage line right on the road.** btmap.pl kept only squares of about 100 m, so on bends the line
+  left the road. Users who share coverage are asked once whether the server may also remember the average
+  place of the measurements in a square, to about 10 m. Without that consent nothing changes. Settings →
+  Measurements turns it on and off.
+- **Privacy zone of 50 m**, next to 100, 200 and 300 m. The default stays 100 m. With 50 m the app says
+  that where houses are few, the start of the line can give away which one is yours.
+- Metres, minutes and hours in Settings → Measurements are written in Ukrainian in the Ukrainian app.
+
+### Fixed
+- **Jammed GPS that stays in the country.** Until now a false position was noticed only when it was
+  in another country. Now a jump to a place the phone could not have reached, for example from Kyiv
+  to Crimea in a second, is dropped as well, and so is a GPS position that the network and Wi-Fi deny
+  when recording starts. The position then comes from the network and Wi-Fi, and the map says so.
+- A jammed GPS that is also wrong about the time no longer stops routes and coverage from being
+  recorded.
+
 ## [2.0.0-beta] - 2027-01-01
 
 The version after 0.1.0-beta.23. Betas are no longer counted: the next ones are 2.1, 2.2 and so on.
@@ -503,6 +524,7 @@ The first public beta.
   BTMap station source are not available to testers until the API is publicly deployed.
 - Band locking targets MediaTek modems.
 
+[2.1.0-beta]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v2.1.0-beta
 [2.0.0-beta]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v2.0.0-beta
 [0.1.0-beta.23]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.23
 [0.1.0-beta.22]: https://github.com/btmap-pl/btmap-mobile/releases/tag/v0.1.0-beta.22

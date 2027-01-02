@@ -152,6 +152,17 @@ class PrivacyZonesTest {
     }
 
     @Test
+    fun `the smallest zone still covers the house and its square`() {
+        val z = PrivacyZones(null)
+        z.onFix(home.first, home.second, 0)
+        assertTrue(z.isPrivate(home.first + 0.0006, home.second, 50))   // ~67 m: 50 m and the 30 m a place may be off
+        assertFalse(z.isPrivate(home.first + 0.0008, home.second, 50))  // ~90 m: private only from 100 m up
+        assertTrue(z.isPrivate(home.first + 0.0008, home.second, 100))
+        // The square with the house is never sent, whatever corner the house stands in.
+        assertTrue(z.touches(home.first - 0.0009, home.first + 0.0001, home.second - 0.0015, home.second + 0.0001, 50))
+    }
+
+    @Test
     fun `places saved by older versions are kept`() {
         val file = File.createTempFile("private", ".json").apply { writeText("[[${home.first},${home.second}]]"); deleteOnExit() }
         assertTrue(PrivacyZones(file).isPrivate(home.first, home.second, 100))

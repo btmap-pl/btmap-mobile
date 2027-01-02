@@ -7,6 +7,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -39,25 +40,25 @@ class LocationTracker(context: Context) {
     /**
      * @param wanted providers to use, best first; disabled ones are skipped.
      * @param minIntervalMs / [minDistanceM] pace of updates (larger = less battery).
-     * @param check says whether a position can be true ([PositionCheck]). One that cannot is dropped, and a
-     *   false GPS does not keep the network position out.
+     * @param check says whether a position can be true. One that cannot is dropped, and a false GPS does
+     *   not keep the network position out.
      */
     @SuppressLint("MissingPermission")
     fun fixes(
         wanted: List<String> = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER),
         minIntervalMs: Long = 1_000,
         minDistanceM: Float = 0f,
-        check: (GeoFix) -> Boolean = { true },
+        check: PositionCheck = PositionCheck(),
     ): Flow<GeoFix> = callbackFlow {
-        var lastGpsAt = 0L
+        var lastGps: GeoFix? = null
         // Not a lambda: below Android 11 the other three have no default, and the phone calls them.
         val listener = object : LocationListener {
             override fun onLocationChanged(loc: Location) {
                 val fix = loc.toFix()
-                if (!check(fix)) return
+                if (!check.accept(fix)) return
                 val isGps = loc.provider == LocationManager.GPS_PROVIDER
-                if (isGps) lastGpsAt = loc.time
-                else if (loc.time - lastGpsAt < STALE_GPS_MS) return
+                if (isGps) lastGps = fix
+                else if (!check.gpsFalse && lastGps.let { it != null && fix.timeMillis - it.timeMillis < STALE_GPS_MS }) return
                 trySend(fix)
             }
             @Deprecated("Called only below Android 10")
@@ -69,7 +70,8 @@ class LocationTracker(context: Context) {
             it == LocationManager.PASSIVE_PROVIDER || runCatching { lm.isProviderEnabled(it) }.getOrDefault(false)
         }
         providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .map { it.toFix() }.filter(check)
+            // The network first: it is what a remembered GPS position is compared with.
+            .map { it.toFix() }.sortedByDescending { it.provider == LocationManager.NETWORK_PROVIDER }.filter(check::accept)
             .maxByOrNull { it.timeMillis }
             ?.let { trySend(it) }
         try {
@@ -87,7 +89,8 @@ class LocationTracker(context: Context) {
         altitudeMeters = if (hasAltitude()) altitude else null,
         speedKmh = if (hasSpeed()) speed * 3.6f else null,
         bearing = if (hasBearing()) bearing else null,
-        timeMillis = time,
+        // By the phone's own clock: a jammed GPS can be wrong about the time as well.
+        timeMillis = if (elapsedRealtimeNanos > 0) System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - elapsedRealtimeNanos) / 1_000_000 else time,
         provider = provider,
     )
 

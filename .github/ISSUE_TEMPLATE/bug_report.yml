@@ -20,7 +20,7 @@ body:
     attributes:
       label: BTMap version
       description: Settings → About
-      placeholder: e.g. 2.0.0-beta
+      placeholder: e.g. 2.1.0-beta
     validations:
       required: true
   - type: dropdown

@@ -1870,7 +1870,15 @@ private fun MeasurementsPage(settings: Settings, onChange: ((Settings) -> Settin
             "Востаннє btmap.pl не прийняв вимірювань: $refused. Зазвичай це означає, що GPS показував іншу країну.",
         ),
     )
-    if (settings.coverageConsent == true) CoverageSharingSettings(settings, onChange)
+    if (settings.coverageConsent == true) {
+        ToggleRow(
+            tr("Linia dokładnie na drodze", "Line right on the road", "Лінія точно на дорозі"),
+            if (settings.coverageExact == true) tr("Serwer pamięta średnie miejsce pomiarów do około 10 m", "The server remembers the average place to about 10 m", "Сервер пам'ятає середнє місце вимірювань до близько 10 м")
+            else tr("Serwer pamięta tylko kwadrat około 100\u00a0m", "The server remembers only a square of about 100\u00a0m", "Сервер пам'ятає лише квадрат близько 100\u00a0м"),
+            settings.coverageExact == true,
+        ) { on -> onChange { it.copy(coverageExact = on) } }
+        CoverageSharingSettings(settings, onChange)
+    }
     ToggleRow(
         tr("Trasa przy wyłączonym ekranie", "Route with the screen off"),
         tr("GPS co 5 s, gdy telefon jedzie — trasa bez dziur, trochę więcej baterii", "GPS every 5 s while the phone moves — a route without gaps, a little more battery"),
@@ -2005,7 +2013,7 @@ private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) ->
     Spacer(Modifier.height(14.dp))
     Label(tr("Strefa prywatności", "Privacy zone"))
     Segmented(
-        options = Settings.PRIVACY_OPTIONS.map { it to "$it m" },
+        options = Settings.PRIVACY_OPTIONS.map { it to tr("$it m", "$it m", "$it м") },
         selected = settings.coveragePrivacyM,
         onSelect = { m -> onChange { it.copy(coveragePrivacyM = m) } },
     )
@@ -2017,6 +2025,16 @@ private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) ->
             "Вимірювання в радіусі ${settings.coveragePrivacyM} м від місця, де починається поїздка, і від місць, де телефон стоїть понад 10 хв (дім, робота), ніколи не надсилаються. Кожне вимірювання чекає 15 хв, перш ніж покинути телефон, тож кінець поїздки теж захищений.",
         ),
     )
+    if (settings.coveragePrivacyM < 100) {
+        Spacer(Modifier.height(6.dp))
+        Hint(
+            tr(
+                "50 m to mało: tam, gdzie domów jest niewiele, z początku linii da się zgadnąć, który jest twój. Poza miastem wybierz 200 lub 300\u00a0m.",
+                "50 m is little: where houses are few, the start of the line can give away which one is yours. Outside a town choose 200 or 300\u00a0m.",
+                "50 м це мало: де будинків небагато, за початком лінії можна здогадатися, який із них ваш. За містом виберіть 200 або 300\u00a0м.",
+            ),
+        )
+    }
     if (places > 0) {
         Spacer(Modifier.height(8.dp))
         ActionButton(tr("Zapomnij zapamiętane miejsca ($places)", "Forget remembered places ($places)", "Забути запам’ятовані місця ($places)")) {
@@ -2027,7 +2045,7 @@ private fun CoverageSharingSettings(settings: Settings, onChange: ((Settings) ->
     Spacer(Modifier.height(14.dp))
     Label(tr("Wysyłaj pomiary co", "Send measurements every"))
     Segmented(
-        options = Settings.UPLOAD_OPTIONS.map { it to if (it >= 60) "${it / 60} h" else "$it min" },
+        options = Settings.UPLOAD_OPTIONS.map { it to if (it >= 60) tr("${it / 60} h", "${it / 60} h", "${it / 60} год") else tr("$it min", "$it min", "$it хв") },
         selected = settings.coverageUploadMinutes,
         onSelect = { m -> onChange { it.copy(coverageUploadMinutes = m) } },
     )
