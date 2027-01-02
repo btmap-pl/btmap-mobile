@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import pl.btmap.core.api.BtmapApi
 import pl.btmap.core.api.BtmapTower
 import pl.btmap.core.api.TowerBand
@@ -357,7 +358,7 @@ private fun BandsTab(op: TowerOperator?) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TECH_ORDER.forEach { tech ->
-            val list = bands.filter { it.tech.uppercase() == tech }.distinctBy { it.band }.sortedBy { it.band.toIntOrNull() ?: Int.MAX_VALUE }
+            val list = bands.filter { it.tech.uppercase() == tech }.distinctBy { it.band }.sortedBy { it.mhz.toIntOrNull() ?: Int.MAX_VALUE }
             if (list.isEmpty()) return@forEach
             val tint = techColor(tech)
             Surface(shape = RoundedCornerShape(24.dp), color = colors.cardRaised) {
@@ -398,9 +399,9 @@ private fun BandTile(band: TowerBand, tint: Color) {
                 .padding(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(band.band, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(band.mhz, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                listOfNotNull(bandName(band.tech, band.band), band.mode).joinToString(" · ").ifEmpty { "MHz" },
+                listOfNotNull(bandName(band), band.mode).joinToString(" · ").ifEmpty { "MHz" },
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint,
             )
         }
@@ -417,10 +418,10 @@ private fun cellGroups(tower: BtmapTower, op: TowerOperator?): List<CellGroup> {
     val cells = op?.bands.orEmpty().filter { it.nodeId != null || it.cellId != null || it.pci != null }
     return TECH_ORDER.mapNotNull { tech ->
         val nodes = links.filter { it.tech.uppercase() == tech }.map { "${if (tech == "5G") "gNB" else "eNB"} ${it.nodeId}" }
-        val items = cells.filter { it.tech.uppercase() == tech }.sortedBy { it.band.toIntOrNull() ?: Int.MAX_VALUE }.map { b ->
+        val items = cells.filter { it.tech.uppercase() == tech }.sortedBy { it.mhz.toIntOrNull() ?: Int.MAX_VALUE }.map { b ->
             val nodeLabel = when (tech) { "5G" -> "gNB"; "LTE" -> "eNB"; "UMTS" -> "RNC"; else -> null }
             CellItem(
-                band = listOfNotNull("${b.band} MHz", bandName(tech, b.band), b.mode).joinToString(" · "),
+                band = listOfNotNull("${b.mhz} MHz", bandName(b), b.mode).joinToString(" · "),
                 node = nodeLabel?.let { n -> b.nodeId?.let { "$n $it" } },
                 values = listOfNotNull(
                     b.cellId?.let { (if (tech == "LTE" || tech == "5G") "CID" else "CI") to it.toString() },
@@ -594,9 +595,11 @@ internal fun OperatorLogo(name: String, brand: Color, size: Dp) {
         )
     } else {
         Box(Modifier.size(size).clip(shape).background(brand), contentAlignment = Alignment.Center) {
+            // A name of two letters (WE) is its own sign.
+            val sign = name.takeIf { it.length == 2 } ?: name.firstOrNull { it.isLetter() }?.uppercase() ?: "?"
             Text(
-                name.firstOrNull { it.isLetter() }?.uppercase() ?: "?",
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black,
+                sign,
+                style = MaterialTheme.typography.headlineSmall.let { if (sign.length == 2) it.copy(fontSize = (size.value * 0.38f).sp) else it }, fontWeight = FontWeight.Black,
                 color = if (brand.luminance() > 0.55f) Color.Black else Color.White,
             )
         }
@@ -787,8 +790,11 @@ private fun techColor(tech: String): Color {
     return if (dark) c else androidx.compose.ui.graphics.lerp(c, Color.Black, 0.18f)
 }
 
-/** 3GPP name of a Polish band plan entry: 1800 MHz LTE is B3, 3600 MHz NR is n78. */
-private fun bandName(tech: String, mhz: String): String? = when (tech.uppercase()) {
+/** 3GPP name of a station's band: as written in it, else by the Polish band plan (1800 MHz LTE is B3, 3600 MHz NR is n78). */
+private fun bandName(band: TowerBand): String? =
+    band.code?.let { if (it.startsWith("b")) it.uppercase() else it } ?: bandNameOfMhz(band.tech, band.mhz)
+
+private fun bandNameOfMhz(tech: String, mhz: String): String? = when (tech.uppercase()) {
     "LTE", "IOT" -> mapOf("420" to "B87", "450" to "B31", "700" to "B28", "800" to "B20", "900" to "B8", "1800" to "B3", "2100" to "B1", "2600" to "B7")[mhz]
     "5G" -> mapOf("700" to "n28", "800" to "n20", "900" to "n8", "1800" to "n3", "2100" to "n1", "2600" to "n7", "3500" to "n78", "3600" to "n78")[mhz]
     "UMTS" -> mapOf("900" to "B8", "2100" to "B1")[mhz]
