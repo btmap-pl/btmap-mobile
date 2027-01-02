@@ -13,17 +13,21 @@ import pl.btmap.mobile.ui.theme.ThemeMode
 import pl.btmap.mobile.i18n.tr
 import pl.btmap.mobile.i18n.AppLanguage
 
-/** User settings. Monitoring in the background is not a setting: the app adapts on its own. */
+/** User settings. The app always monitors in the background; only how often is a setting. */
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Interface style. */
     val design: Design = Design.NOVA,
     /** Colours from the wallpaper (Material You, Android 12+); not in the classic look. */
     val dynamicColor: Boolean = false,
+    /** How stations look on the map. */
+    val markers: MarkerStyle = MarkerStyle(),
     /** UI language; SYSTEM follows the phone. */
     val language: AppLanguage = AppLanguage.SYSTEM,
     /** Cell refresh while the app is on screen. */
     val liveRefreshMs: Long = 2_000,
+    /** In the background measure as often as on the screen, whatever it costs the battery. */
+    val backgroundFull: Boolean = false,
     /** Rooted Snapdragon: how often the modem itself is asked for the signal on the Live screen, 0 = never. */
     val fineRefreshMs: Long = 500,
     val apiBaseUrl: String = BuildConfig.API_BASE_URL,
@@ -134,8 +138,10 @@ class SettingsStore(context: Context) {
             // Up to beta.22 the choice was "designM3"; everyone starts with the new look, the others stay in Settings.
             design = runCatching { Design.valueOf(prefs.getString("design", null)!!) }.getOrDefault(d.design),
             dynamicColor = prefs.getBoolean("dynamicColor", d.dynamicColor),
+            markers = MarkerStyle.read(prefs),
             language = runCatching { AppLanguage.valueOf(prefs.getString("language", null)!!) }.getOrDefault(d.language),
             liveRefreshMs = prefs.getLong("liveRefreshMs", d.liveRefreshMs),
+            backgroundFull = prefs.getBoolean("backgroundFull", d.backgroundFull),
             fineRefreshMs = prefs.getLong("fineRefreshMs", d.fineRefreshMs),
             apiBaseUrl = prefs.getString("apiBaseUrl", null)?.takeIf { it.isNotBlank() } ?: d.apiBaseUrl,
             notificationSignal = prefs.getBoolean("notificationSignal", d.notificationSignal),
@@ -179,7 +185,9 @@ class SettingsStore(context: Context) {
             .putString("language", s.language.name)
             .putString("design", s.design.name)
             .putBoolean("dynamicColor", s.dynamicColor)
+            .also(s.markers::write)
             .putLong("liveRefreshMs", s.liveRefreshMs)
+            .putBoolean("backgroundFull", s.backgroundFull)
             .putLong("fineRefreshMs", s.fineRefreshMs)
             .putString("apiBaseUrl", s.apiBaseUrl)
             .putBoolean("notificationSignal", s.notificationSignal)

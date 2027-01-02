@@ -7,7 +7,6 @@ import android.graphics.Color as AColor
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Point
-import android.graphics.RectF
 import android.net.Uri
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
@@ -139,7 +138,7 @@ private class CoverageMeta(val version: String, val layers: Map<String, List<Cov
  * connected to highlighted and linked to the phone) or the crowdsourced coverage map from BTMap.
  */
 @Composable
-fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.Station) -> String, contentPadding: PaddingValues) {
+fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.Station) -> String, contentPadding: PaddingValues, markers: pl.btmap.mobile.settings.MarkerStyle = pl.btmap.mobile.settings.MarkerStyle()) {
     val context = LocalContext.current
     val app = context.applicationContext as BtmapApp
     val colors = Btmap.colors
@@ -179,11 +178,13 @@ fun MapScreen(state: LiveState, apiBase: String, stationUrl: (pl.btmap.core.api.
     var stationsLoading by remember { mutableStateOf(false) }
 
     val mapView = remember { createMap(context, colors.isDark, colors.nova) }
-    val stationsOverlay = remember { StationsOverlay { site -> selected = site } }
-    val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density, androidx.core.content.res.ResourcesCompat.getFont(context, pl.btmap.mobile.R.font.manrope_bold)) }
+    val bold = remember { androidx.core.content.res.ResourcesCompat.getFont(context, pl.btmap.mobile.R.font.manrope_bold) }
+    val stationsOverlay = remember { StationsOverlay(MarkerPainter(context.resources, bold)) { site -> selected = site } }
+    val trackOverlay = remember { TrackOverlay(context.resources.displayMetrics.density, bold) }
     stationsOverlay.routeDistance = trackOverlay::distancePx
     stationsOverlay.pins = if (colors.nova) remember { pl.btmap.mobile.ui.nova.PinPainter(context.resources.displayMetrics.density) } else null
-    stationsOverlay.outline = colors.surfaces?.background?.toArgb() ?: 0
+    stationsOverlay.style = markers
+    stationsOverlay.ink = markerInk()
     var details by remember { mutableStateOf(false) }
 
     // Routes travelled, coloured by the data SIM's signal. A trip is picked by its start time;
@@ -1195,10 +1196,10 @@ private fun fetchMeta(apiBase: String): CoverageMeta {
 }
 
 /**
- * Draws stations as operator-coloured dots (fast enough for a thousand at once), the phone, and
- * the stations the SIMs are connected to: a ring, a pulse-free halo and a dashed line from the phone.
+ * Draws the stations in the look chosen in Settings (see [MarkerPainter]), the phone, and the
+ * stations the SIMs are connected to, each with a dashed line from the phone.
  */
-private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay() {
+private class StationsOverlay(private val painter: MarkerPainter, private val onTap: (MapStation) -> Unit) : Overlay() {
     @Volatile var sites: List<MapStation> = emptyList()
     @Volatile var me: GeoPoint? = null
     @Volatile var connected: List<Connected> = emptyList()
@@ -1207,9 +1208,10 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
     /** Distance of a touch from the shown route: whichever is nearer, the route or a station, opens. */
     var routeDistance: (MotionEvent, MapView) -> Float = { _, _ -> Float.MAX_VALUE }
 
-    /** Set in the new look: pins instead of dots. */
+    var style = pl.btmap.mobile.settings.MarkerStyle()
+    var ink = MarkerInk(0, 0, 0, 0, false)
+    /** Set in the new look: a pin for the station in use instead of rings. */
     var pins: pl.btmap.mobile.ui.nova.PinPainter? = null
-    var outline = 0
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -1225,26 +1227,15 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
         val density = mapView.resources.displayMetrics.density
         val r = 5.5f * density
 
-        if (showStations) for (s in sites) {
-            proj.toPixels(GeoPoint(s.lat, s.lng), p)
-            pins?.let { it.small(canvas, p.x.toFloat(), p.y.toFloat(), s.colors.ifEmpty { listOf(UNKNOWN_OPERATOR_COLOR.toInt()) }, outline, if (s.key == selectedId) 1.9f else 1f) }
-            if (pins != null) continue
-            val slices = s.colors
-            if (slices.size <= 1) {
-                fill.color = slices.firstOrNull() ?: UNKNOWN_OPERATOR_COLOR.toInt()
-                canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, fill)
-            } else {
-                // Shared site: one slice per operator.
-                val sweep = 360f / slices.size
-                val box = RectF(p.x - r, p.y - r, p.x + r, p.y + r)
-                slices.forEachIndexed { i, c -> fill.color = c; canvas.drawArc(box, -90f + i * sweep, sweep, true, fill) }
+        if (showStations) {
+            // Only what is on the screen, with room for a sign that reaches in from outside.
+            val margin = 120 * density
+            val spots = sites.mapNotNull { s ->
+                proj.toPixels(GeoPoint(s.lat, s.lng), p)
+                if (p.x < -margin || p.y < -margin || p.x > mapView.width + margin || p.y > mapView.height + margin) null
+                else MarkerPainter.Spot(s.marker, p.x.toFloat(), p.y.toFloat(), s.key == selectedId, s)
             }
-            stroke.color = AColor.WHITE; stroke.strokeWidth = 1.5f * density
-            canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r, stroke)
-            if (s.key == selectedId) {
-                stroke.color = AColor.WHITE; stroke.strokeWidth = 3f * density
-                canvas.drawCircle(p.x.toFloat(), p.y.toFloat(), r + 5 * density, stroke)
-            }
+            painter.draw(canvas, spots, style, style.shapeIn(pins != null), mapView.zoomLevelDouble, ink)
         }
 
         val mine = me
@@ -1280,6 +1271,7 @@ private class StationsOverlay(private val onTap: (MapStation) -> Unit) : Overlay
 
     override fun onSingleTapConfirmed(e: MotionEvent, mapView: MapView): Boolean {
         if (!showStations) return false
+        (painter.hit(e.x, e.y)?.tag as? MapStation)?.takeIf { routeDistance(e, mapView) > 4 * mapView.resources.displayMetrics.density }?.let { onTap(it); mapView.invalidate(); return true }
         val proj = mapView.projection
         val maxPx = 22f * mapView.resources.displayMetrics.density
         var best: MapStation? = null

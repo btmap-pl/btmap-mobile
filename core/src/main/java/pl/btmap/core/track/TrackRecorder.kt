@@ -22,7 +22,12 @@ data class SimReading(
     val taM: Int? = null,
     /** TAC of the serving cell, LAC in 2G and 3G. */
     val area: Int? = null,
+    /** LTE bands were aggregated (4G+). Kept on the phone only. */
+    val aggregated: Boolean = false,
 ) {
+    /** "5G", "4G+", "4G", "3G" or "2G"; null without service. */
+    val generation: String? get() = if (aggregated && rat == Rat.LTE) "4G+" else rat?.generation
+
     /** The serving cell, read back from [cell] ("RAT:cell id:PCI:channel"); null without service. */
     val identity: CellIdentity?
         get() {
@@ -70,9 +75,11 @@ data class TrackPoint(
     val taM: Int? = null,
     /** TAC of the data SIM's serving cell, LAC in 2G and 3G. */
     val area: Int? = null,
+    /** LTE bands of the data SIM were aggregated (4G+). */
+    val aggregated: Boolean = false,
 ) {
     /** What every SIM measured here, the data SIM first. */
-    val readings: List<SimReading> get() = listOf(SimReading(rat, dbm, band, cell, rsrq, snr, plmn.orEmpty(), taM, area)) + others
+    val readings: List<SimReading> get() = listOf(SimReading(rat, dbm, band, cell, rsrq, snr, plmn.orEmpty(), taM, area, aggregated)) + others
 }
 
 /**
@@ -109,7 +116,7 @@ class TrackRecorder(private val file: File) {
         return add(
             TrackPoint(
                 now, fix.lat, fix.lng, own.rat, own.dbm, own.band, own.cell, own.rsrq, own.snr,
-                plmn = sim.registeredPlmn?.numeric, others = others.map(::reading), taM = own.taM, area = own.area,
+                plmn = sim.registeredPlmn?.numeric, others = others.map(::reading), taM = own.taM, area = own.area, aggregated = own.aggregated,
             ),
         )
     }
@@ -135,6 +142,7 @@ class TrackRecorder(private val file: File) {
             plmn = sim.registeredPlmn?.numeric.orEmpty(),
             taM = cell?.taDistanceMeters,
             area = cell?.identity?.areaCode,
+            aggregated = cell?.rat == Rat.LTE && sim.lteAggregated,
         )
     }
 
@@ -194,7 +202,7 @@ class TrackRecorder(private val file: File) {
                 JSONArray().put(p.timeMillis).put(p.lat).put(p.lng).put(p.rat?.name ?: "")
                     .put(p.dbm ?: Int.MIN_VALUE).put(p.band ?: "").put(p.cell ?: "")
                     .put(p.rsrq ?: Int.MIN_VALUE).put(p.snr ?: Int.MIN_VALUE).put(p.plmn ?: "")
-                    .putRest(p),
+                    .putRest(p).putAggregated(p),
             )
         }
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -208,6 +216,8 @@ class TrackRecorder(private val file: File) {
             val json = JSONArray(text)
             for (i in 0 until json.length()) {
                 val a = json.getJSONArray(i)
+                // Older routes do not say whether bands were aggregated.
+                val aggregated = a.optInt(AGGREGATED_AT)
                 points += TrackPoint(
                     timeMillis = a.getLong(0), lat = a.getDouble(1), lng = a.getDouble(2),
                     rat = a.getString(3).takeIf { it.isNotEmpty() }?.let { runCatching { Rat.valueOf(it) }.getOrNull() },
@@ -218,10 +228,11 @@ class TrackRecorder(private val file: File) {
                     rsrq = a.optInt(7, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
                     snr = a.optInt(8, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
                     plmn = a.optString(9).takeIf { it.isNotEmpty() },
-                    others = a.optJSONArray(10)?.let { list -> (0 until list.length()).mapNotNull { list.optJSONArray(it)?.let(::readingOf) } }.orEmpty(),
+                    others = a.optJSONArray(10)?.let { list -> (0 until list.length()).mapNotNull { k -> list.optJSONArray(k)?.let(::readingOf)?.copy(aggregated = aggregated shr (k + 1) and 1 == 1) } }.orEmpty(),
                     taM = if (a.isNull(11)) null else a.optInt(11),
                     // Routes saved before 2.1 have no TAC.
                     area = if (a.isNull(12)) null else a.optInt(12),
+                    aggregated = aggregated and 1 == 1,
                 )
             }
         }
@@ -240,6 +251,15 @@ class TrackRecorder(private val file: File) {
             if (rest) put(p.taM ?: JSONObject.NULL)
             p.area?.let { put(it) }
         }
+
+        /** In the phone's own file only: one bit per SIM that had LTE bands aggregated, the data SIM first. */
+        private fun JSONArray.putAggregated(p: TrackPoint): JSONArray = apply {
+            val bits = p.readings.foldIndexed(0) { i, sum, r -> if (r.aggregated) sum or (1 shl i) else sum }
+            if (bits == 0) return@apply
+            while (length() < AGGREGATED_AT) put(JSONObject.NULL)
+            put(bits)
+        }
+        private const val AGGREGATED_AT = 13
 
         private fun readingOf(a: JSONArray): SimReading? {
             fun text(i: Int) = if (a.isNull(i)) null else a.optString(i).takeIf { it.isNotEmpty() }

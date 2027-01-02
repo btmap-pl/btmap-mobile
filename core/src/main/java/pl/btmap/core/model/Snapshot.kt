@@ -49,6 +49,9 @@ data class SimState(
     /** What the modem reports as wrong: no service, emergency calls only, rejected registration, SIM… */
     val issues: List<NetworkIssue> = emptyList(),
 ) {
+    /** What the Live screen calls 4G+: LTE bands aggregated, also when Android says so without listing the bands. */
+    val lteAggregated: Boolean get() = mode == NetworkMode.LTE_CA || carriers.count { it.rat == Rat.LTE } > 1
+
     val primary: Cell? get() = cells.firstOrNull { it.role == CellRole.PRIMARY }
     val secondaries: List<Cell> get() = cells.filter { it.role == CellRole.SECONDARY }
     val neighbours: List<Cell> get() = cells.filter { it.role == CellRole.NEIGHBOUR }

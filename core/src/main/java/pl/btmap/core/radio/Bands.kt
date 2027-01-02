@@ -133,6 +133,16 @@ object Bands {
 
     fun lteDownlinkMhz(earfcn: Int): Double? = lteRow(earfcn)?.let { round2(it.dlLow + 0.1 * (earfcn - it.nOffset)) }
 
+    private val LTE_AT = mapOf(700 to 28, 800 to 20, 900 to 8, 1800 to 3, 2100 to 1, 2600 to 7)
+    private val NR_AT = mapOf(700 to 28, 800 to 20, 900 to 8, 1800 to 3, 2100 to 1, 2600 to 38, 3500 to 78, 3600 to 78, 26000 to 258)
+
+    /** "B3" or "n78" from the channel, or from the frequency alone, as registries give it; null when neither names a band. */
+    fun sign(rat: Rat, mhz: Int?, channel: Int?): String? = when (rat) {
+        Rat.LTE -> (lte(channel)?.number ?: LTE_AT[mhz])?.let { "B$it" }
+        Rat.NR -> (nr(channel)?.number ?: NR_AT[mhz])?.let { "n$it" }
+        else -> null
+    }
+
     /** Uplink EARFCN paired with a downlink EARFCN; null for downlink-only channels. */
     fun lteUplinkEarfcn(earfcn: Int): Int? {
         val row = lteRow(earfcn) ?: return null

@@ -60,14 +60,14 @@ internal class PinPainter(private val density: Float) {
     }
 
     /** Small pin of a station on the map tab; [colors] share it when operators share the site. */
-    fun small(c: Canvas, x: Float, y: Float, colors: List<Int>, outline: Int, scale: Float = 1f) {
+    fun small(c: Canvas, x: Float, y: Float, colors: List<Int>, outline: Int, scale: Float = 1f, border: Float = 5f) {
         val k = density * 0.52f * scale
         val left = x - 25 * k
         val top = y - 59 * k
         val body = at(shape, left, top, k)
         stroke.pathEffect = null
         stroke.color = outline
-        stroke.strokeWidth = 5 * k
+        stroke.strokeWidth = border * k
         c.drawPath(body, stroke)
         fill.shader = null
         if (colors.size == 1) {
